@@ -163,6 +163,7 @@ export async function publishDuePosts(owner:string){
  const user=await identity(owner);
  const posts=(await unindexedPosts(owner)).filter(p=>p.status==='draft');
  let published=0,failed=0;
+ let dailyEnabled: boolean|undefined;
  for(let i=0;i<posts.length;i+=12){
   const group=await Promise.all(posts.slice(i,i+12).map(async post=>({post,schedule:await scheduleDoc(post.id,user.token)})));
   for(const {post,schedule} of group){
@@ -176,6 +177,14 @@ export async function publishDuePosts(owner:string){
       {delete:root+'/'+collection+'/'+post.id+'/private/schedule',currentDocument:{updateTime:schedule.updateTime}}
      ]});
      continue;
+    }
+    if(schedule.dailyDate){
+     if(dailyEnabled===undefined){
+      const anchor=await dailyAnchor(owner);
+      const config=anchor?await dailyDoc(anchor,'milo_daily_config',user.token):null;
+      dailyEnabled=!!config&&decode(config).enabled==='true';
+     }
+     if(!dailyEnabled)continue;
     }
     await call(':commit',user.token,{writes:[
      write(collection+'/'+post.id,values({...post,status:'published',published:now,updated:now}),{updateTime:post.updateTime}),
