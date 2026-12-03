@@ -24,3 +24,7 @@
 .milo-pagination button{border:1px solid #dce6ef;background:#fff;border-radius:7px;color:#325779;padding:5px 10px;cursor:pointer}
 .milo-pagination button:disabled{opacity:.4;cursor:default}
 @media(max-width:600px){.milo-post{grid-template-columns:1fr}.milo-post-actions{justify-content:flex-start;margin-top:3px}.milo-post-meta,.milo-post p,.milo-schedule{grid-column:auto}}
+
+.milo-daily{display:flex;gap:12px;align-items:center;justify-content:space-between;margin:12px 0;padding:13px 15px;background:#eef6ff;border:1px solid #d9e9fa;border-radius:12px}
+.milo-daily strong{font-size:13px;color:#204b78}.milo-daily p{margin:5px 0;font-size:11px;color:#54708b}.milo-daily small{font-size:10px;color:#728ba2}.milo-daily-error{display:block;color:#bb4c55!important}.milo-daily>div:last-child{display:flex;gap:6px;flex-wrap:wrap}.milo-daily button{white-space:nowrap}
+@media(max-width:600px){.milo-daily{align-items:flex-start;flex-direction:column}}

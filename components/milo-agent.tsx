@@ -25,6 +25,8 @@ export function MiloAgent({ configured }: { configured: boolean }) {
   const [page, setPage] = useState(1);
   const [refreshing, setRefreshing] = useState(false);
   const [updatedAt, setUpdatedAt] = useState('');
+  const [daily, setDaily] = useState<{enabled:boolean;completed:number;failed:number;lastError?:string} | null>(null);
+  const [dailyBusy, setDailyBusy] = useState(false);
   const [error, setError] = useState('');
   const [now, setNow] = useState('');
   const [scheduleId, setScheduleId] = useState<number | null>(null);
@@ -49,6 +51,25 @@ export function MiloAgent({ configured }: { configured: boolean }) {
     finally { setRefreshing(false); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
+  const refreshDaily = useCallback(async () => {
+    try { setDaily(await api('/api/agent/daily')); } catch (error) { setError((error as Error).message || '매일 발행 상태를 불러오지 못했습니다.'); }
+  }, []);
+  useEffect(() => {
+    void refreshDaily();
+    const update = () => { void refreshDaily(); void refresh(); };
+    window.addEventListener('milo-daily-updated', update);
+    return () => window.removeEventListener('milo-daily-updated', update);
+  }, [refreshDaily, refresh]);
+  async function changeDaily(enabled: boolean) {
+    if (dailyBusy) return;
+    setDailyBusy(true);
+    try {
+      await api('/api/agent/daily', {action: enabled ? 'enable' : 'disable'});
+      await refreshDaily();
+      if (enabled) window.dispatchEvent(new Event('milo-daily-start'));
+    } catch (error) { setError((error as Error).message); }
+    finally { setDailyBusy(false); }
+  }
   useEffect(() => {
     const tick = () => setNow(koreanTime(new Date()));
     tick(); const timer = window.setInterval(tick, 30000);
@@ -128,6 +149,10 @@ export function MiloAgent({ configured }: { configured: boolean }) {
     <section className="milo-chat" aria-label="마일로 에이전트 대화">
       <div className="milo-panel-head"><div><span className="eyebrow">YOUR BLOG PARTNER</span><h2>마일로 에이전트</h2><p>만들고 싶은 이야기와 할 일을 편하게 말씀해 주세요.</p></div><span className="milo-live">● 준비됨</span></div>
       <div className="milo-messages" aria-live="polite">{messages.map((m,i)=><div key={i} className={'milo-message '+m.role}><span>{m.role==='assistant'?'✦ 마일로':'나'}</span><p>{m.text}</p></div>)}{busy&&<div className="milo-message assistant"><span>✦ 마일로</span><p>{busy}…</p></div>}</div>
+      <div className="milo-daily">
+        <div><strong>✦ 마일로 에이전트 매일 발행</strong><p>매일 오전 8시 · 여행 · 맛집 · 생활정보 각 1개</p><small>작성자 로그인 접속 시 당일 발행과 다음 날 글 준비가 진행됩니다.</small>{daily?.enabled && <p>오늘·내일 준비 {daily.completed}/6개{daily.failed ? ` · 확인 필요 ${daily.failed}개` : ''}</p>}{daily?.lastError && <small className="milo-daily-error">{daily.lastError}</small>}</div>
+        <div><button type="button" className="button blue small" disabled={dailyBusy || !daily} onClick={()=>changeDaily(!daily?.enabled)}>{dailyBusy?'처리 중…':daily?.enabled?'매일 발행 끄기':'매일 발행 시작'}</button>{!!daily?.enabled && !!daily.failed && <button type="button" className="button outline small" disabled={dailyBusy} onClick={()=>changeDaily(true)}>실패 항목 다시 시도</button>}</div>
+      </div>
       <div className="milo-examples"><button type="button" disabled={!!busy} onClick={()=>sendMessage('허브클라우드에서 어떤 일을 할 수 있어?')}>서비스 소개</button><button type="button" disabled={!!busy} onClick={()=>sendMessage('내 콘텐츠 현황을 알려줘')}>내 글 현황</button><button type="button" disabled={!!busy} onClick={()=>setInput('내일 오전 8시에 발행할 블로그를 만들어줘. 주제: ')}>예약 글 만들기</button></div>
       {!configured&&<label className="field-label">Gemini API 키<input type="password" value={key} onChange={e=>setKey(e.target.value)} autoComplete="off" placeholder="이번 요청에 사용할 키" /><small>입력한 키는 저장하지 않습니다.</small></label>}
       <form className="milo-compose" onSubmit={e=>{e.preventDefault();void sendMessage();}}><textarea value={input} onChange={e=>setInput(e.target.value)} placeholder="예: 제주 여행 블로그를 만들고 내일 오전 8시에 발행해줘" rows={2} disabled={!!busy}/><button className="button blue" disabled={!!busy||!input.trim()}>보내기</button></form>

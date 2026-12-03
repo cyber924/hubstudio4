@@ -32,7 +32,7 @@ export async function POST(req:Request){
  if(action==='generate'){
   if(post.status==='published')return Response.json({id,alreadyPublished:true});
   const publishAt=typeof body.publishAt==='string'?body.publishAt:null;
-  if(publishAt&&(!Number.isFinite(Date.parse(publishAt))||Date.parse(publishAt)<=Date.now()))throw new Error('예약 시각은 현재보다 이후여야 합니다.');
+  if(publishAt&&(!Number.isFinite(Date.parse(publishAt))||(Date.parse(publishAt)<=Date.now()&&body.daily!==true)))throw new Error('예약 시각은 현재보다 이후여야 합니다.');
   if(!['reserved','failed'].includes(post.status))throw new Error('이 글은 현재 처리 중이거나 생성이 완료됐습니다.');
   const count=Number(body.count);if(![2,3,4,5].includes(count))throw new Error('이미지 수는 2~5개입니다.');
   post=await updatePost(post,{status:'generating',updated:now});workingPost=post;
@@ -48,7 +48,7 @@ export async function POST(req:Request){
   }
   const assets=(await Promise.all(ids.map(imageById))).filter((x):x is ImageAsset=>!!x);if(assets.length!==count)throw new Error('선택한 이미지 중 공개 상태가 변경되거나 사용할 수 없는 이미지가 있습니다.');
   const result=await ai('한국어 전문 웹진 글을 작성. 주제:'+post.title+'\n테마:'+themeName(post.theme)+'\n문체:'+String(body.tone||'친근한 정보형')+'\n추가 요청:'+String(body.directions||'').slice(0,600)+'\n이미지:'+JSON.stringify(assets.map(({data,url,...x})=>x))+'\n각 이미지에 한 섹션을 배정하고 총 '+count+'개 섹션, 섹션마다 2~3개의 충분한 문단. 사진에 실제 보이는 내용에 맞춰 글을 구성. 이미지와 관계없는 장소명·가격·운영시간·통계·최신사실·직접 체험을 지어내지 않는다. 사실 확인이 필요한 내용은 독자가 확인할 방법을 설명한다. 외부 출처 URL을 만들지 않는다. 제목 45자 이내, description 80~140자, 전체 1200~2000자. Markdown·HTML을 넣지 말고 순수 텍스트. 정확한 JSON:'+articleFormat,key,assets);
-  const article=validateArticle(result,assets,count);const patch={title:article.title,description:article.description,content:JSON.stringify(article),version:1};if(publishAt){await saveScheduledDraft(post,patch,publishAt,true);}else if(body.saveDraft===true){await updatePost(post,{...patch,status:'draft',published:null,updated:new Date().toISOString()});}else{await updatePost(post,{...patch,status:'published',published:new Date().toISOString(),updated:new Date().toISOString()});}workingPost=null;return Response.json({id,title:article.title,scheduledAt:publishAt,draft:body.saveDraft===true&&!publishAt});
+  const article=validateArticle(result,assets,count);const patch={title:article.title,description:article.description,content:JSON.stringify(article),version:1};if(publishAt){await saveScheduledDraft(post,patch,publishAt,true,body.daily===true?String(body.dailyDate||''):'');}else if(body.saveDraft===true){await updatePost(post,{...patch,status:'draft',published:null,updated:new Date().toISOString()});}else{await updatePost(post,{...patch,status:'published',published:new Date().toISOString(),updated:new Date().toISOString()});}workingPost=null;return Response.json({id,title:article.title,scheduledAt:publishAt,draft:body.saveDraft===true&&!publishAt});
  }
  if(action==='review'){
   if(!['published','draft'].includes(post.status))throw new Error('완성된 글만 검수할 수 있습니다.');

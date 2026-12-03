@@ -59,7 +59,7 @@ export async function listPosts(options:{owner?:string;theme?:string;q?:string;p
   const total=Number((count as {result?:{aggregateFields?:{total?:Value}}}[])[0]?.result?.aggregateFields?.total?.integerValue||0);return {posts:docs,total,page};
   }catch(error){if(!(error instanceof DBError&&error.missingIndex))throw error;}
  }
- let posts=(await queryPosts(options.owner)).filter(p=>p.status!=='deleted');if(options.theme)posts=posts.filter(p=>p.theme===options.theme);if(options.q){const q=options.q.toLocaleLowerCase();posts=posts.filter(p=>(p.title+' '+p.description).toLocaleLowerCase().includes(q));}
+ let posts=(await queryPosts(options.owner)).filter(p=>p.status!=='deleted' && !(p.status==='reserved'&&p.version===0&&p.title==='마일로 매일 발행 설정'));if(options.theme)posts=posts.filter(p=>p.theme===options.theme);if(options.q){const q=options.q.toLocaleLowerCase();posts=posts.filter(p=>(p.title+' '+p.description).toLocaleLowerCase().includes(q));}
  return {posts:posts.slice((page-1)*12,page*12),total:posts.length,page};
 }
 export async function getPost(id:number,owner?:string):Promise<Stored|null>{
@@ -117,17 +117,17 @@ export async function revisePost(post:Stored,article:Article){
 }
 
 
-type Schedule = { publishAt:string; createdAt:string };
+type Schedule = { publishAt:string; createdAt:string; dailyDate?:string };
 async function scheduleDoc(id:number,token:string){
  const d=await doc(collection+'/'+id+'/private/schedule',token);
  if(!d)return null;
  const data=decode(d);const publishAt=String(data.publishAt||'');
  if(!Number.isFinite(Date.parse(publishAt)))return null;
- return {publishAt,createdAt:String(data.createdAt||''),updateTime:d.updateTime};
+ return {publishAt,createdAt:String(data.createdAt||''),dailyDate:String(data.dailyDate||''),updateTime:d.updateTime};
 }
 export async function listAgentPosts(owner:string){
  const user=await identity(owner);
- const posts=(await unindexedPosts(owner)).filter(p=>p.status!=='deleted');
+ const posts=(await unindexedPosts(owner)).filter(p=>p.status!=='deleted' && !(p.status==='reserved'&&p.version===0&&p.title==='마일로 매일 발행 설정'));
  const schedules:Record<number,Schedule>={};
  const drafts=posts.filter(p=>p.status==='draft');
  for(let i=0;i<drafts.length;i+=12){
@@ -136,14 +136,14 @@ export async function listAgentPosts(owner:string){
  }
  return posts.map(({updateTime,review,...p})=>({...p,scheduledAt:schedules[p.id]?.publishAt||null}));
 }
-export async function saveScheduledDraft(post:Stored,patch:Partial<Post>,publishAt:string,allowElapsed=false){
+export async function saveScheduledDraft(post:Stored,patch:Partial<Post>,publishAt:string,allowElapsed=false,dailyDate=''){
  const user=await identity(post.owner);const time=Date.parse(publishAt);
  if(!Number.isFinite(time)||(!allowElapsed&&time<=Date.now()))throw new Error('예약 시각은 현재보다 이후여야 합니다.');
  const iso=new Date(time).toISOString();const now=new Date().toISOString();
  const next={...post,...patch,status:'draft',published:null,updated:now};
  const result=await call(':commit',user.token,{writes:[
   write(collection+'/'+post.id,values(next),{updateTime:post.updateTime}),
-  write(collection+'/'+post.id+'/private/schedule',{publishAt:iso,createdAt:now})
+  write(collection+'/'+post.id+'/private/schedule',{publishAt:iso,createdAt:now,...(dailyDate?{dailyDate}:{})})
  ]}) as {writeResults:{updateTime:string}[]};
  return {...next,updateTime:result.writeResults[0].updateTime};
 }
@@ -169,6 +169,14 @@ export async function publishDuePosts(owner:string){
    if(!schedule||Date.parse(schedule.publishAt)>Date.now())continue;
    try{
     const now=new Date().toISOString();
+    // An unattended past daily run is skipped, while normal one-off reservations are preserved.
+    if(schedule.dailyDate && schedule.dailyDate < kstDay()){
+     await call(':commit',user.token,{writes:[
+      write(collection+'/'+post.id,values({...post,updated:now}),{updateTime:post.updateTime}),
+      {delete:root+'/'+collection+'/'+post.id+'/private/schedule',currentDocument:{updateTime:schedule.updateTime}}
+     ]});
+     continue;
+    }
     await call(':commit',user.token,{writes:[
      write(collection+'/'+post.id,values({...post,status:'published',published:now,updated:now}),{updateTime:post.updateTime}),
      {delete:root+'/'+collection+'/'+post.id+'/private/schedule',currentDocument:{updateTime:schedule.updateTime}}
@@ -180,3 +188,90 @@ export async function publishDuePosts(owner:string){
  return {published,failed};
 }
 
+
+function kstDay(date=new Date()){
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);
+ return ['year','month','day'].map(k=>parts.find(p=>p.type===k)?.value).join('-');
+}
+function nextDay(day:string){return new Date(Date.parse(day+'T00:00:00Z')+86400000).toISOString().slice(0,10);}
+async function dailyAnchor(owner:string,create=false){
+ const posts=await unindexedPosts(owner);const existing=posts.sort((a,b)=>a.id-b.id)[0];
+ if(existing)return existing.id;
+ if(!create)return null;
+ return reservePost(owner,'travel','마일로 매일 발행 설정');
+}
+async function dailyDoc(anchor:number,name:string,token:string){return doc(collection+'/'+anchor+'/private/'+name,token);}
+export async function dailyStatus(owner:string){
+ const user=await identity(owner);const anchor=await dailyAnchor(owner);
+ if(!anchor)return {enabled:false,completed:0,failed:0};
+ const config=await dailyDoc(anchor,'milo_daily_config',user.token);
+ const enabled=!!config&&decode(config).enabled==='true';
+ const today=kstDay();const tomorrow=nextDay(today);
+ const docs=await Promise.all([today,tomorrow].flatMap(day=>['travel','food','life'].map(theme=>dailyDoc(anchor,'milo_daily_'+day+'_'+theme,user.token))));
+ const values=docs.map(d=>d?decode(d):null);
+ return {enabled,completed:values.filter(x=>x?.status==='done').length,failed:values.filter(x=>x?.status==='failed').length,lastError:String(values.find(x=>x?.status==='failed')?.error||''),today,tomorrow};
+}
+export async function setDailyEnabled(owner:string,enabled:boolean){
+ const user=await identity(owner);const anchor=await dailyAnchor(owner,enabled);
+ if(!anchor)return {enabled:false};
+ const path=collection+'/'+anchor+'/private/milo_daily_config';
+ await call(':commit',user.token,{writes:[write(path,{enabled:enabled?'true':'false',updated:new Date().toISOString()})]});
+ if(enabled){
+  const today=kstDay();
+  for(const day of [today,nextDay(today)])for(const theme of ['travel','food','life']){
+   const jobPath=collection+'/'+anchor+'/private/milo_daily_'+day+'_'+theme;
+   const entry=await doc(jobPath,user.token);
+   if(entry&&decode(entry).status==='failed'){
+    const old=decode(entry);
+    await call(':commit',user.token,{writes:[write(jobPath,{...old,attempt:0,retryAfter:0},{updateTime:entry.updateTime})]}).catch(()=>{});
+   }
+  }
+ }
+ return {enabled};
+}
+type DailyClaim={anchor:number;day:string;theme:string;jobPath:string;jobTime:string;postId:number;attempt:number};
+export async function claimDailyWork(owner:string):Promise<DailyClaim|null>{
+ const user=await identity(owner);const anchor=await dailyAnchor(owner);if(!anchor)return null;
+ const config=await dailyDoc(anchor,'milo_daily_config',user.token);if(!config||decode(config).enabled!=='true')return null;
+ const today=kstDay();const tomorrow=nextDay(today);
+ for(const day of [today,tomorrow])for(const theme of ['travel','food','life']){
+  const name='milo_daily_'+day+'_'+theme;const path=collection+'/'+anchor+'/private/'+name;
+  const d=await dailyDoc(anchor,name,user.token);const prev=d?decode(d):{};const now=Date.now();
+  if(prev.status==='done')continue;
+  if(prev.status==='processing'&&Number(prev.leaseUntil)>now)return null;
+  if(prev.status==='failed'&&(Number(prev.attempt)||0)>=3)return null;
+  if(prev.status==='failed'&&Number(prev.retryAfter)>now)return null;
+  const attempt=(Number(prev.attempt)||0)+1;
+  try {
+   const result=await call(':commit',user.token,{writes:[write(path,{status:'processing',day,theme,leaseUntil:now+480000,postId:Number(prev.postId)||0,attempt},d?{updateTime:d.updateTime}:{exists:false})]}) as {writeResults:{updateTime:string}[]};
+   return {anchor,day,theme,jobPath:path,jobTime:result.writeResults[0].updateTime,postId:Number(prev.postId)||0,attempt};
+  }catch(error){if(error instanceof DBError&&[409,412].includes(error.status))return null;throw error;}
+ }
+ return null;
+}
+export async function reserveDailyPost(owner:string,job:DailyClaim,title:string){
+ const user=await identity(owner);
+ for(let attempt=0;attempt<5;attempt++){
+  const c=await doc('hub4Counters/posts',user.token);const id=c?Number(decode(c).nextId)+1:1;
+  const now=new Date().toISOString();
+  const post:Post={id,owner,theme:job.theme,title,description:'',content:'',status:'reserved',created:now,updated:now,published:null,review:null,version:0};
+  try{
+   const result=await call(':commit',user.token,{writes:[
+    write('hub4Counters/posts',{nextId:id,updated:now},c?{updateTime:c.updateTime}:{exists:false}),
+    write(collection+'/'+id,values(post),{exists:false}),
+    write(job.jobPath,{status:'processing',day:job.day,theme:job.theme,leaseUntil:Date.now()+480000,postId:id,attempt:job.attempt},{updateTime:job.jobTime})
+   ]}) as {writeResults:{updateTime:string}[]};
+   job.postId=id;job.jobTime=result.writeResults[2].updateTime;return id;
+  }catch(error){if(!(error instanceof DBError&&[409,412].includes(error.status)))throw error;
+   const current=await doc(job.jobPath,user.token);if(!current||current.updateTime!==job.jobTime)throw new Error('다른 창에서 이미 처리 중입니다.');
+  }
+ }
+ throw new Error('글 번호를 확보하지 못했습니다.');
+}
+export async function finishDailyWork(owner:string,job:DailyClaim,success:boolean,errorMessage=''){
+ const user=await identity(owner);
+ await call(':commit',user.token,{writes:[write(job.jobPath,{
+  status:success?'done':'failed',day:job.day,theme:job.theme,postId:job.postId,attempt:job.attempt,
+  retryAfter:success?0:Date.now()+60000,updated:new Date().toISOString(),error:errorMessage.slice(0,200)
+ },{updateTime:job.jobTime})]});
+}
