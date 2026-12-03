@@ -9,3 +9,18 @@
 .milo-posts{display:grid;gap:10px;max-height:690px;overflow:auto}.milo-post{border:1px solid #e5edf3;border-radius:14px;padding:15px}.milo-post-meta{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:10px;color:#7890a5}.milo-status{font-size:10px;border-radius:99px;padding:5px 8px;background:#fff3dc;color:#926218;font-weight:700}.milo-status.published{background:#e5f7ed;color:#218254}.milo-post h3{font-size:15px;color:#19324b;margin:11px 0 7px}.milo-post p{font-size:11px;color:#8c6c2f}.milo-post-actions{margin-top:12px}.milo-post-actions a,.milo-post-actions button{border:0;background:none;padding:0;color:#3671ae;font-size:11px;cursor:pointer}.milo-post-actions .danger{color:#c35b60}.milo-empty{padding:45px 10px;text-align:center;color:#8da0b1;font-size:13px;line-height:1.8}.milo-schedule{display:grid;gap:10px;margin-top:14px;border-top:1px solid #e5edf3;padding-top:12px}.milo-schedule label{font-size:11px;color:#526b82}.milo-schedule label span{color:#8c9eae}.milo-schedule input{display:block;margin-top:6px;width:100%;padding:9px;border:1px solid #dce6ef;border-radius:8px}.milo-schedule>div{display:flex;gap:8px}
 @media(max-width:900px){.milo-grid{grid-template-columns:1fr}.milo-messages{height:350px}.milo-posts{max-height:none}}
 @media(max-width:480px){.milo-chat,.milo-content{padding:16px}.milo-intro h1{font-size:24px}.milo-messages{height:320px}.milo-stats div{padding:9px}}
+
+/* Compact, paginated content list. */
+.milo-updated{font-size:10px;color:#8a9bad;margin:0 0 8px}
+.milo-posts{gap:6px;max-height:none;overflow:visible}
+.milo-post{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;padding:9px 12px;border-radius:10px}
+.milo-post-meta{grid-column:1/-1;font-size:10px}
+.milo-post h3{font-size:13px;line-height:1.35;margin:0;min-width:0}
+.milo-post p{margin:0;font-size:10px;grid-column:1/-1}
+.milo-post-actions{margin:0;justify-content:flex-end;align-items:center;gap:8px}
+.milo-status{padding:2px 7px}
+.milo-schedule{grid-column:1/-1}
+.milo-pagination{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:12px;font-size:11px;color:#64798f}
+.milo-pagination button{border:1px solid #dce6ef;background:#fff;border-radius:7px;color:#325779;padding:5px 10px;cursor:pointer}
+.milo-pagination button:disabled{opacity:.4;cursor:default}
+@media(max-width:600px){.milo-post{grid-template-columns:1fr}.milo-post-actions{justify-content:flex-start;margin-top:3px}.milo-post-meta,.milo-post p,.milo-schedule{grid-column:auto}}

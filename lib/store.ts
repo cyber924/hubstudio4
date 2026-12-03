@@ -127,7 +127,7 @@ async function scheduleDoc(id:number,token:string){
 }
 export async function listAgentPosts(owner:string){
  const user=await identity(owner);
- const posts=(await queryPosts(owner)).filter(p=>p.status!=='deleted');
+ const posts=(await unindexedPosts(owner)).filter(p=>p.status!=='deleted');
  const schedules:Record<number,Schedule>={};
  const drafts=posts.filter(p=>p.status==='draft');
  for(let i=0;i<drafts.length;i+=12){
@@ -161,7 +161,7 @@ export async function clearSchedule(post:Stored,patch:Partial<Post>={}){
 }
 export async function publishDuePosts(owner:string){
  const user=await identity(owner);
- const posts=(await queryPosts(owner)).filter(p=>p.status==='draft');
+ const posts=(await unindexedPosts(owner)).filter(p=>p.status==='draft');
  let published=0,failed=0;
  for(let i=0;i<posts.length;i+=12){
   const group=await Promise.all(posts.slice(i,i+12).map(async post=>({post,schedule:await scheduleDoc(post.id,user.token)})));

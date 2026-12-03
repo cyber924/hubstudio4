@@ -22,19 +22,31 @@ export function MiloAgent({ configured }: { configured: boolean }) {
   const [busy, setBusy] = useState('');
   const [posts, setPosts] = useState<AgentPost[]>([]);
   const [filter, setFilter] = useState<'all'|'published'|'draft'|'scheduled'>('all');
+  const [page, setPage] = useState(1);
+  const [refreshing, setRefreshing] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState('');
   const [error, setError] = useState('');
   const [now, setNow] = useState('');
   const [scheduleId, setScheduleId] = useState<number | null>(null);
   const [scheduleValue, setScheduleValue] = useState('');
 
   const refresh = useCallback(async () => {
+    setRefreshing(true);
+    let scheduleWarning = '';
     try {
-      const dueResponse = await fetch('/api/agent/due', { method:'POST', cache:'no-store' });
-      const due = await dueResponse.json().catch(() => ({}));
-      const data = await api('/api/agent'); setPosts(data.posts || []);
-      setError(!dueResponse.ok || due.failed ? '일부 예약 상태를 확인하지 못했습니다. 새로고침해 주세요.' : '');
-    }
-    catch (e) { setError((e as Error).message); }
+      try {
+        const dueResponse = await fetch('/api/agent/due', { method:'POST', cache:'no-store', signal:AbortSignal.timeout(8000) });
+        const due = await dueResponse.json().catch(() => ({}));
+        if (!dueResponse.ok || due.failed) scheduleWarning = '예약 확인에 실패한 항목이 있습니다. 잠시 후 다시 확인해 주세요.';
+      } catch {
+        scheduleWarning = '예약 확인이 지연되고 있습니다. 글 목록은 계속 이용할 수 있습니다.';
+      }
+      const data = await api('/api/agent');
+      setPosts(data.posts || []);
+      setUpdatedAt(koreanTime(new Date()));
+      setError(scheduleWarning);
+    } catch (e) { setError((e as Error).message); }
+    finally { setRefreshing(false); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
@@ -106,6 +118,10 @@ export function MiloAgent({ configured }: { configured: boolean }) {
   }
 
   const visible = posts.filter(post => filter === 'all' || filter === 'scheduled' && post.status === 'draft' && !!post.scheduledAt || filter === 'draft' && post.status === 'draft' && !post.scheduledAt || filter === 'published' && post.status === 'published');
+  const pageSize = 8;
+  const totalPages = Math.max(1, Math.ceil(visible.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pagePosts = visible.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const count = (kind: string) => posts.filter(p => kind === 'published' ? p.status === 'published' : kind === 'scheduled' ? p.status === 'draft' && !!p.scheduledAt : p.status === 'draft' && !p.scheduledAt).length;
 
   return <div className="milo-grid">
@@ -117,12 +133,13 @@ export function MiloAgent({ configured }: { configured: boolean }) {
       <form className="milo-compose" onSubmit={e=>{e.preventDefault();void sendMessage();}}><textarea value={input} onChange={e=>setInput(e.target.value)} placeholder="예: 제주 여행 블로그를 만들고 내일 오전 8시에 발행해줘" rows={2} disabled={!!busy}/><button className="button blue" disabled={!!busy||!input.trim()}>보내기</button></form>
     </section>
     <section className="milo-content" aria-label="콘텐츠 관리">
-      <div className="milo-panel-head"><div><span className="eyebrow">CONTENT MANAGER</span><h2>내 콘텐츠</h2><p>대화와 별개로 내 글과 예약 상태를 관리합니다.</p></div><button className="button outline small" disabled={!!busy} onClick={()=>void refresh()}>새로고침</button></div>
+      <div className="milo-panel-head"><div><span className="eyebrow">CONTENT MANAGER</span><h2>내 콘텐츠</h2><p>대화와 별개로 내 글과 예약 상태를 관리합니다.</p></div><button className="button outline small" disabled={refreshing} onClick={()=>void refresh()}>{refreshing ? "불러오는 중…" : "새로고침"}</button></div>
       <div className="milo-clock"><span>현재 한국 시간</span><strong>{now || '확인 중'}</strong><small>예약 시각이 지난 뒤 작성자가 로그인하여 사이트에 접속하면 자동 발행됩니다.</small></div>
       <div className="milo-stats"><div><span>공개 발행</span><b>{count('published')}</b></div><div><span>미발행</span><b>{count('draft')}</b></div><div><span>예약 대기</span><b>{count('scheduled')}</b></div></div>
-      <div className="milo-tabs">{([['all','전체'],['published','발행'],['draft','미발행'],['scheduled','예약']] as const).map(([id,label])=><button key={id} className={filter===id?'active':''} onClick={()=>setFilter(id)}>{label}</button>)}</div>
+      <div className="milo-tabs">{([['all','전체'],['published','발행'],['draft','미발행'],['scheduled','예약']] as const).map(([id,label])=><button key={id} className={filter===id?'active':''} onClick={()=>{setFilter(id);setPage(1);}}>{label}</button>)}</div>
       {error&&<div className="alert error" role="alert">{error}</div>}
-      <div className="milo-posts">{visible.length ? visible.map(post=><article className="milo-post" key={post.id}>
+      <div className="milo-updated" role="status">{refreshing ? "콘텐츠를 새로 확인하고 있습니다…" : updatedAt ? `최근 확인 · ${updatedAt}` : "콘텐츠를 불러오고 있습니다."}</div>
+      <div className="milo-posts">{visible.length ? pagePosts.map(post=><article className="milo-post" key={post.id}>
         <div className="milo-post-meta"><span>NO. {post.id} · {themeName(post.theme)}</span><span className={'milo-status '+(post.status==='published'?'published':'')}>{post.scheduledAt?'예약 대기':post.status==='published'?'발행 완료':post.status==='draft'?'미발행':post.status==='failed'?'생성 실패':post.status==='generating'?'생성 중':'생성 대기'}</span></div>
         <h3>{post.title}</h3>{post.scheduledAt&&<p>발행 예정 · {koreanTime(post.scheduledAt)}</p>}
         <div className="milo-post-actions"><a href={'/my?post='+post.id}>상세 관리</a>{post.status==='published'&&<><a href={'/blog/'+post.id}>공개 글</a><button disabled={!!busy} onClick={()=>manage('unpublish',post.id)}>발행 취소</button></>}
@@ -130,6 +147,7 @@ export function MiloAgent({ configured }: { configured: boolean }) {
           <button className="danger" disabled={!!busy} onClick={()=>manage('delete',post.id)}>삭제</button></div>
         {scheduleId===post.id&&<div className="milo-schedule"><label>예약 날짜와 시간 <span>한국 시간</span><input type="datetime-local" value={scheduleValue} onChange={e=>setScheduleValue(e.target.value)}/></label><div><button className="button blue small" disabled={!!busy||!scheduleValue} onClick={saveSchedule}>예약 저장</button><button className="button outline small" onClick={()=>setScheduleId(null)}>닫기</button></div></div>}
       </article>):<div className="milo-empty">표시할 콘텐츠가 없습니다.<br/>마일로에게 첫 글을 부탁해 보세요.</div>}</div>
+      {visible.length > pageSize && <nav className="milo-pagination" aria-label="콘텐츠 페이지"><button disabled={currentPage <= 1} onClick={()=>setPage(currentPage-1)}>이전</button><span>{currentPage} / {totalPages} · {visible.length}건</span><button disabled={currentPage >= totalPages} onClick={()=>setPage(currentPage+1)}>다음</button></nav>}
     </section>
   </div>;
 }
