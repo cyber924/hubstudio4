@@ -136,9 +136,9 @@ export async function listAgentPosts(owner:string){
  }
  return posts.map(({updateTime,review,...p})=>({...p,scheduledAt:schedules[p.id]?.publishAt||null}));
 }
-export async function saveScheduledDraft(post:Stored,patch:Partial<Post>,publishAt:string){
+export async function saveScheduledDraft(post:Stored,patch:Partial<Post>,publishAt:string,allowElapsed=false){
  const user=await identity(post.owner);const time=Date.parse(publishAt);
- if(!Number.isFinite(time)||time<=Date.now())throw new Error('예약 시각은 현재보다 이후여야 합니다.');
+ if(!Number.isFinite(time)||(!allowElapsed&&time<=Date.now()))throw new Error('예약 시각은 현재보다 이후여야 합니다.');
  const iso=new Date(time).toISOString();const now=new Date().toISOString();
  const next={...post,...patch,status:'draft',published:null,updated:now};
  const result=await call(':commit',user.token,{writes:[
