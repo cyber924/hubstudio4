@@ -115,3 +115,68 @@ export async function getRevision(id:number,revision:number,owner:string){if(!Nu
 export async function revisePost(post:Stored,article:Article){
  const user=await identity(post.owner);const now=new Date().toISOString();await call(':commit',user.token,{writes:[write(collection+'/'+post.id+'/revisions/'+post.version,{id:post.version,version:post.version,owner:post.owner,content:post.content,title:post.title,description:post.description,created:now},{exists:false}),write(collection+'/'+post.id,values({...post,title:article.title,description:article.description,content:JSON.stringify(article),updated:now,version:post.version+1,review:null}),{updateTime:post.updateTime}),{delete:root+'/'+collection+'/'+post.id+'/private/review'}]});
 }
+
+
+type Schedule = { publishAt:string; createdAt:string };
+async function scheduleDoc(id:number,token:string){
+ const d=await doc(collection+'/'+id+'/private/schedule',token);
+ if(!d)return null;
+ const data=decode(d);const publishAt=String(data.publishAt||'');
+ if(!Number.isFinite(Date.parse(publishAt)))return null;
+ return {publishAt,createdAt:String(data.createdAt||''),updateTime:d.updateTime};
+}
+export async function listAgentPosts(owner:string){
+ const user=await identity(owner);
+ const posts=(await queryPosts(owner)).filter(p=>p.status!=='deleted');
+ const schedules:Record<number,Schedule>={};
+ const drafts=posts.filter(p=>p.status==='draft');
+ for(let i=0;i<drafts.length;i+=12){
+  const rows=await Promise.all(drafts.slice(i,i+12).map(async p=>({id:p.id,schedule:await scheduleDoc(p.id,user.token)})));
+  for(const row of rows)if(row.schedule)schedules[row.id]={publishAt:row.schedule.publishAt,createdAt:row.schedule.createdAt};
+ }
+ return posts.map(({updateTime,review,...p})=>({...p,scheduledAt:schedules[p.id]?.publishAt||null}));
+}
+export async function saveScheduledDraft(post:Stored,patch:Partial<Post>,publishAt:string){
+ const user=await identity(post.owner);const time=Date.parse(publishAt);
+ if(!Number.isFinite(time)||time<=Date.now())throw new Error('예약 시각은 현재보다 이후여야 합니다.');
+ const iso=new Date(time).toISOString();const now=new Date().toISOString();
+ const next={...post,...patch,status:'draft',published:null,updated:now};
+ const result=await call(':commit',user.token,{writes:[
+  write(collection+'/'+post.id,values(next),{updateTime:post.updateTime}),
+  write(collection+'/'+post.id+'/private/schedule',{publishAt:iso,createdAt:now})
+ ]}) as {writeResults:{updateTime:string}[]};
+ return {...next,updateTime:result.writeResults[0].updateTime};
+}
+export async function scheduleExistingPost(post:Stored,publishAt:string){
+ if(post.status!=='draft'||!post.content||post.version<1)throw new Error('완성된 미발행 글만 예약할 수 있습니다.');
+ return saveScheduledDraft(post,{},publishAt);
+}
+export async function clearSchedule(post:Stored,patch:Partial<Post>={}){
+ const user=await identity(post.owner);const next={...post,...patch,updated:new Date().toISOString()};
+ const result=await call(':commit',user.token,{writes:[
+  write(collection+'/'+post.id,values(next),{updateTime:post.updateTime}),
+  {delete:root+'/'+collection+'/'+post.id+'/private/schedule'}
+ ]}) as {writeResults:{updateTime:string}[]};
+ return {...next,updateTime:result.writeResults[0].updateTime};
+}
+export async function publishDuePosts(owner:string){
+ const user=await identity(owner);
+ const posts=(await queryPosts(owner)).filter(p=>p.status==='draft');
+ let published=0,failed=0;
+ for(let i=0;i<posts.length;i+=12){
+  const group=await Promise.all(posts.slice(i,i+12).map(async post=>({post,schedule:await scheduleDoc(post.id,user.token)})));
+  for(const {post,schedule} of group){
+   if(!schedule||Date.parse(schedule.publishAt)>Date.now())continue;
+   try{
+    const now=new Date().toISOString();
+    await call(':commit',user.token,{writes:[
+     write(collection+'/'+post.id,values({...post,status:'published',published:now,updated:now}),{updateTime:post.updateTime}),
+     {delete:root+'/'+collection+'/'+post.id+'/private/schedule',currentDocument:{updateTime:schedule.updateTime}}
+    ]});
+    published++;
+   }catch(error){failed++;console.error('[hub4:schedule]',post.id,(error as Error).message);}
+  }
+ }
+ return {published,failed};
+}
+
