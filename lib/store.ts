@@ -170,14 +170,6 @@ export async function publishDuePosts(owner:string){
    if(!schedule||Date.parse(schedule.publishAt)>Date.now())continue;
    try{
     const now=new Date().toISOString();
-    // An unattended past daily run is skipped, while normal one-off reservations are preserved.
-    if(schedule.dailyDate && schedule.dailyDate < kstDay()){
-     await call(':commit',user.token,{writes:[
-      write(collection+'/'+post.id,values({...post,updated:now}),{updateTime:post.updateTime}),
-      {delete:root+'/'+collection+'/'+post.id+'/private/schedule',currentDocument:{updateTime:schedule.updateTime}}
-     ]});
-     continue;
-    }
     if(schedule.dailyDate){
      if(dailyEnabled===undefined){
       const anchor=await dailyAnchor(owner);
@@ -247,9 +239,9 @@ export async function claimDailyWork(owner:string):Promise<DailyClaim|null>{
   const name='milo_daily_'+day+'_'+theme;const path=collection+'/'+anchor+'/private/'+name;
   const d=await dailyDoc(anchor,name,user.token);const prev=d?decode(d):{};const now=Date.now();
   if(prev.status==='done')continue;
-  if(prev.status==='processing'&&Number(prev.leaseUntil)>now)return null;
-  if(prev.status==='failed'&&(Number(prev.attempt)||0)>=3)return null;
-  if(prev.status==='failed'&&Number(prev.retryAfter)>now)return null;
+  if(prev.status==='processing'&&Number(prev.leaseUntil)>now)continue;
+  if(prev.status==='failed'&&(Number(prev.attempt)||0)>=3)continue;
+  if(prev.status==='failed'&&Number(prev.retryAfter)>now)continue;
   const attempt=(Number(prev.attempt)||0)+1;
   try {
    const result=await call(':commit',user.token,{writes:[write(path,{status:'processing',day,theme,leaseUntil:now+480000,postId:Number(prev.postId)||0,attempt},d?{updateTime:d.updateTime}:{exists:false})]}) as {writeResults:{updateTime:string}[]};
