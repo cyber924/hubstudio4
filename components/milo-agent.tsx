@@ -1,4 +1,5 @@
 "use client";
+import VoiceCommand from '../components/VoiceCommand';
 import { useCallback, useEffect, useState } from 'react';
 import type { Post } from '@/lib/types';
 import { THEMES, themeName } from '@/lib/types';
@@ -155,7 +156,7 @@ export function MiloAgent({ configured }: { configured: boolean }) {
       </div>
       <div className="milo-examples"><button type="button" disabled={!!busy} onClick={()=>sendMessage('허브클라우드에서 어떤 일을 할 수 있어?')}>서비스 소개</button><button type="button" disabled={!!busy} onClick={()=>sendMessage('내 콘텐츠 현황을 알려줘')}>내 글 현황</button><button type="button" disabled={!!busy} onClick={()=>setInput('내일 오전 8시에 발행할 블로그를 만들어줘. 주제: ')}>예약 글 만들기</button></div>
       {!configured&&<label className="field-label">Gemini API 키<input type="password" value={key} onChange={e=>setKey(e.target.value)} autoComplete="off" placeholder="이번 요청에 사용할 키" /><small>입력한 키는 저장하지 않습니다.</small></label>}
-      <form className="milo-compose" onSubmit={e=>{e.preventDefault();void sendMessage();}}><textarea value={input} onChange={e=>setInput(e.target.value)} placeholder="예: 제주 여행 블로그를 만들고 내일 오전 8시에 발행해줘" rows={2} disabled={!!busy}/><button className="button blue" disabled={!!busy||!input.trim()}>보내기</button></form>
+      <VoiceCommand disabled={!!busy} onText={t=>setInput(v=>(v.trim()?v+" ":"")+t)}/><form className="milo-compose" onSubmit={e=>{e.preventDefault();void sendMessage();}}><textarea value={input} onChange={e=>setInput(e.target.value)} placeholder="예: 제주 여행 블로그를 만들고 내일 오전 8시에 발행해줘" rows={2} disabled={!!busy}/><button className="button blue" disabled={!!busy||!input.trim()}>보내기</button></form>
     </section>
     <section className="milo-content" aria-label="콘텐츠 관리">
       <div className="milo-panel-head"><div><span className="eyebrow">CONTENT MANAGER</span><h2>내 콘텐츠</h2><p>대화와 별개로 내 글과 예약 상태를 관리합니다.</p></div><button className="button outline small" disabled={refreshing} onClick={()=>void refresh()}>{refreshing ? "불러오는 중…" : "새로고침"}</button></div>

@@ -174,7 +174,7 @@ export async function publishDuePosts(owner:string){
      if(dailyEnabled===undefined){
       const anchor=await dailyAnchor(owner);
       const config=anchor?await dailyDoc(anchor,'milo_daily_config',user.token):null;
-      dailyEnabled=!!config&&decode(config).enabled==='true';
+      dailyEnabled=!config||decode(config).enabled!=='false';
      }
      if(!dailyEnabled)continue;
     }
@@ -204,16 +204,16 @@ async function dailyAnchor(owner:string,create=false){
 async function dailyDoc(anchor:number,name:string,token:string){return doc(collection+'/'+anchor+'/private/'+name,token);}
 export async function dailyStatus(owner:string){
  const user=await identity(owner);const anchor=await dailyAnchor(owner);
- if(!anchor)return {enabled:false,completed:0,failed:0};
+ if(!anchor)return {enabled:true,completed:0,failed:0};
  const config=await dailyDoc(anchor,'milo_daily_config',user.token);
- const enabled=!!config&&decode(config).enabled==='true';
+ const enabled=!config||decode(config).enabled!=='false';
  const today=kstDay();const tomorrow=nextDay(today);
  const docs=await Promise.all([today,tomorrow].flatMap(day=>['travel','food','life'].map(theme=>dailyDoc(anchor,'milo_daily_'+day+'_'+theme,user.token))));
  const values=docs.map(d=>d?decode(d):null);
  return {enabled,completed:values.filter(x=>x?.status==='done').length,failed:values.filter(x=>x?.status==='failed').length,lastError:String(values.find(x=>x?.status==='failed')?.error||''),today,tomorrow};
 }
 export async function setDailyEnabled(owner:string,enabled:boolean){
- const user=await identity(owner);const anchor=await dailyAnchor(owner,enabled);
+ const user=await identity(owner);const anchor=await dailyAnchor(owner,true);
  if(!anchor)return {enabled:false};
  const path=collection+'/'+anchor+'/private/milo_daily_config';
  await call(':commit',user.token,{writes:[write(path,{enabled:enabled?'true':'false',updated:new Date().toISOString()})]});
@@ -232,8 +232,8 @@ export async function setDailyEnabled(owner:string,enabled:boolean){
 }
 type DailyClaim={anchor:number;day:string;theme:string;jobPath:string;jobTime:string;postId:number;attempt:number};
 export async function claimDailyWork(owner:string):Promise<DailyClaim|null>{
- const user=await identity(owner);const anchor=await dailyAnchor(owner);if(!anchor)return null;
- const config=await dailyDoc(anchor,'milo_daily_config',user.token);if(!config||decode(config).enabled!=='true')return null;
+ const user=await identity(owner);const anchor=await dailyAnchor(owner,true);if(!anchor)return null;
+ const config=await dailyDoc(anchor,'milo_daily_config',user.token);if(config&&decode(config).enabled==='false')return null;
  const today=kstDay();const tomorrow=nextDay(today);
  for(const day of [today,tomorrow])for(const theme of ['travel','food','life']){
   const name='milo_daily_'+day+'_'+theme;const path=collection+'/'+anchor+'/private/'+name;
