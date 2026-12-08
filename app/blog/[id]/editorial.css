@@ -68,7 +68,7 @@
   .article-shell--premium{padding:20px 13px 50px}
   .article-reading-grid{margin-top:19px}
   .article-shell--premium .article-header{padding:24px 19px 17px}
-  .article-shell--premium .article-header h1{font-size:16px}
+  .article-shell--premium .article-header h1{font-size:18px;line-height:1.5;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;word-break:normal}
   .article-shell--premium .article-description{font-size:12px}
   .article-shell--premium .article-cover{padding:0 19px 20px}
   .article-shell--premium .article-cover img{border-radius:7px}

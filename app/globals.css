@@ -19,3 +19,11 @@
 .aside-image-choice{position:relative;display:block;width:100%;background:transparent;padding:0;border:2px solid transparent;border-radius:8px;overflow:hidden;cursor:pointer}
 .aside-image-choice[aria-pressed=true]{border-color:#334bff}.aside-image-choice:disabled{opacity:.65}.aside-image-choice img{display:block;width:100%}
 @media(max-width:640px){.image-choice-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.image-selection{padding:14px}.image-selection-heading{align-items:flex-start}}
+
+/* 좁은 화면에서 메뉴와 편집 controls가 겹치지 않도록 배치합니다. */
+@media(max-width:760px){
+  .header nav{min-width:0;flex-wrap:wrap;gap:8px 18px;line-height:1.5}
+  .header nav a{padding:6px 0;overflow-wrap:anywhere}
+  .workspace,.panel,.milo-chat,.milo-content{min-width:0}
+  .manage-copy,.editor-panel{min-width:0;overflow-wrap:anywhere}
+}
