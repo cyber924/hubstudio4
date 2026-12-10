@@ -276,3 +276,24 @@ export async function finishDailyWork(owner:string,job:DailyClaim,success:boolea
   retryAfter:success?0:Date.now()+60000,updated:new Date().toISOString(),error:errorMessage.slice(0,200)
  },{updateTime:job.jobTime})]});
 }
+
+// The existing owner-only private subcollection keeps these records separate from posts.
+export async function saveMiloScreenSummary(owner:string,record:{requestId:string;title:string;url:string;answer:string;question:string}){
+ const user=await identity(owner);
+ if(user.email.toLowerCase()!=='cyber924@naver.com')throw new Error('관리자 계정으로 로그인해 주세요.');
+ const posts=(await queryPosts(owner)).filter(p=>Number.isSafeInteger(p.id)&&p.owner===owner&&p.status!=='deleted').sort((a,b)=>a.id-b.id);
+ if(!posts.length)throw new Error('요약을 저장할 관리자 소유 글이 없습니다. 내 글 관리에서 글을 먼저 확인해 주세요.');
+ const base=collection+'/'+posts[0].id+'/private/',recordPath=base+'milo-summary-'+record.requestId,indexPath=base+'milo-summary-index';
+ for(let attempt=0;attempt<5;attempt++){
+  const existing=await doc(recordPath,user.token);if(existing){const saved=decode(existing);if(saved.requestId===record.requestId&&saved.title===record.title&&saved.url===record.url&&saved.answer===record.answer&&saved.question===record.question)return {id:record.requestId,storedAt:String(saved.createdAt||''),postId:posts[0].id};throw new Error('같은 기록 ID에 다른 내용이 있습니다.');}
+  const previous=await doc(indexPath,user.token);let entries:Array<{id:string;createdAt:string}> = [];
+  if(previous){try{const parsed=JSON.parse(String(decode(previous).entries||'[]'));if(!Array.isArray(parsed))throw Error();entries=parsed;}catch{throw new Error('요약 기록 목록을 읽지 못했습니다.');}}
+  if(entries.length>=5000)throw new Error('요약 기록이 많아 목록 정리가 필요합니다.');
+  const createdAt=new Date().toISOString(),entry={id:record.requestId,createdAt};
+  try{
+   await call(':commit',user.token,{writes:[write(recordPath,{...record,owner,createdAt,kind:'milo-screen-summary'},{exists:false}),write(indexPath,{entries:JSON.stringify([...entries,entry]),updated:createdAt},previous?{updateTime:previous.updateTime}:{exists:false})]});
+   return {id:record.requestId,storedAt:createdAt,postId:posts[0].id};
+  }catch(e){if(!(e instanceof DBError&&[409,412].includes(e.status)))throw e;}
+ }
+ throw new Error('요약 저장 요청이 겹쳤습니다. 다시 저장해 주세요.');
+}
