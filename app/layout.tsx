@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import {Header} from '@/components/header';
+import {FloatingMilo} from '@/components/floating-milo';
 import {ORIGIN} from '@/lib/config';
 
 export const metadata: Metadata = {
@@ -22,7 +23,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ko">
-      <body><Header/>{children}<footer className="footer"><a className="wordmark" href="/">HUB <b>CLOUD</b></a><span>좋은 이미지에서 시작하는, 더 좋은 이야기.</span><small>© {new Date().getFullYear()} Hub Cloud</small></footer></body>
+      <body><Header/>{children}<footer className="footer"><a className="wordmark" href="/">HUB <b>CLOUD</b></a><span>좋은 이미지에서 시작하는, 더 좋은 이야기.</span><small>© {new Date().getFullYear()} Hub Cloud</small></footer><FloatingMilo/></body>
     </html>
   );
 }
