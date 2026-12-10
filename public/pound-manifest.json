@@ -1,0 +1,22 @@
+{
+  "protocol": "pound-observe-v1",
+  "revision": "1",
+  "name": "허브클라우드",
+  "projectId": "studio-9240700230-1dd9a",
+  "firebaseConfig": {
+    "apiKey": "AIzaSyDEpFAsf1fI65xXklKYsukAWFYw5bzaHyc",
+    "authDomain": "studio-9240700230-1dd9a.firebaseapp.com",
+    "projectId": "studio-9240700230-1dd9a"
+  },
+  "loginPath": "/login?next=%2Fpound-connect.html",
+  "serverReportEndpoint": "/api/pound-observe",
+  "collections": [
+    {
+      "path": "hub4Posts",
+      "type": "블로그",
+      "ownerFields": [
+        "owner"
+      ]
+    }
+  ]
+}
