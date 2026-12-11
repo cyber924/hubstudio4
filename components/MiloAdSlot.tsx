@@ -1,17 +1,17 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 type Ad = { headline: string; image: string; link: string; button: string };
-export default function MiloAdSlot({ slot, children }: { slot: string; children: ReactNode }) {
+export default function MiloAdSlot({ slot, contentId, children }: { slot: string; contentId?: string; children: ReactNode }) {
   const [ad, setAd] = useState<Ad | null>(null);
   useEffect(() => {
     const controller = new AbortController();
-    fetch("https://miload-ai.vercel.app/api/ad?slot=" + encodeURIComponent(slot), { signal: controller.signal })
+    fetch("https://miload-ai.vercel.app/api/ad?slot=" + encodeURIComponent(slot) + (contentId ? "&content=" + encodeURIComponent(contentId) : ""), { signal: controller.signal })
       .then(r => r.ok && r.status !== 204 ? r.json() : null)
       .then(data => { if (!data || typeof data.image !== "string" || !data.image.startsWith("data:image/jpeg;base64,")) return;
         try { const u = new URL(data.link); if (u.protocol !== "https:" && u.protocol !== "http:") return; setAd(data); } catch { /* retain existing ad */ } })
       .catch(() => {});
     return () => controller.abort();
-  }, [slot]);
+  }, [slot, contentId]);
   if (!ad) return <>{children}</>;
   return <section aria-label="광고" style={{background:"#fff",border:"1px solid #e5e7eb",borderRadius:16,padding:16}}>
     <span style={{display:"block",color:"#7b817b",fontSize:10,marginBottom:8}}>광고</span>
@@ -22,3 +22,4 @@ export default function MiloAdSlot({ slot, children }: { slot: string; children:
     </a>
   </section>;
 }
+
