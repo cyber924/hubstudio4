@@ -16,6 +16,6 @@ export function createAdMetrics(config:Config,contentId:string,adId:string){
  const flush=async()=>{current=null;if(busy)return;busy=true;try{for(const batch of pending())await send(batch,config);}finally{busy=false;}};
  const record=(kind:'impression'|'click')=>{if(kind==='impression'&&seenImpression||kind==='click'&&seenClick)return;if(kind==='impression')seenImpression=true;else seenClick=true;
   if(!current)current={id:crypto.randomUUID(),source:'hubcloud',contentId,adId,impressions:0,clicks:0,queuedAt:Date.now()};if(kind==='impression')current.impressions=1;else current.clicks=1;current.queuedAt=Date.now();put(current);};
- const timer=window.setInterval(()=>void flush(),20000);const onHide=()=>void flush();window.addEventListener('pagehide',onHide);void flush();
+ const timer=window.setInterval(()=>void flush(),60000);const onHide=()=>void flush();window.addEventListener('pagehide',onHide);void flush();
  return {record,stop(){window.clearInterval(timer);window.removeEventListener('pagehide',onHide);void flush();}};
 }
