@@ -1,0 +1,32 @@
+// Add only this match block inside the deployed match /databases/{database}/documents.
+// No existing hub4Posts, ads, authentication, or other rules are changed.
+// Before enabling RESTAURANT_BOOKINGS_ENABLED=true, audit ALL overlapping wildcard rules
+// and test anonymous access denied, cross-user access denied, owner access allowed, admin list allowed.
+match /hub4RestaurantBookings/{bookingId} {
+  function bookingAdmin() {
+    return request.auth != null && request.auth.token.email == 'cyber924@naver.com';
+  }
+  function validBooking(d) {
+    return d.keys().hasOnly(['id','userId','restaurantId','postId','date','time','guests','name','phone','status','createdAt'])
+      && d.keys().hasAll(['id','userId','restaurantId','postId','date','time','guests','name','phone','status','createdAt'])
+      && d.id == bookingId && bookingId.matches('^[a-f0-9]{40}$')
+      && d.userId is string && d.userId == request.auth.uid
+      && d.restaurantId in ['jeju-suksungdo-aewol','jeju-goijeong-aewol','jeju-childonga-yusuam']
+      && d.postId is int && d.postId > 0
+      && get(/databases/$(database)/documents/hub4Posts/$(string(d.postId))).data.status == 'published'
+      && get(/databases/$(database)/documents/hub4Posts/$(string(d.postId))).data.theme == 'food'
+      && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+      && d.time is string && d.time.matches('^[0-9]{2}:[0-9]{2}$')
+      && d.guests is int && d.guests >= 1 && d.guests <= 20
+      && d.name is string && d.name.size() >= 2 && d.name.size() <= 40
+      && d.phone is string && d.phone.matches('^01[016789][0-9]{7,8}$')
+      && d.status == 'requested' && d.createdAt is string && d.createdAt.size() <= 40;
+  }
+  allow create: if request.auth != null && validBooking(request.resource.data);
+  allow get: if request.auth != null && (resource.data.userId == request.auth.uid || bookingAdmin());
+  allow list: if bookingAdmin();
+  allow update: if bookingAdmin() && resource.data.status == 'requested'
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+    && request.resource.data.status in ['processed','cancelled'];
+  allow delete: if bookingAdmin();
+}
