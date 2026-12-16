@@ -5,7 +5,7 @@ export const THEMES = [
  {id:'product',name:'제품·라이프스타일',subtitle:'좋은 물건과 취향',icon:'◇'},
  {id:'golf',name:'파크골프',subtitle:'필드에서 즐기는 새로운 일상',icon:'⚑'},
 ] as const;
-export type Article = {title:string;description:string;intro:string;sections:{heading:string;paragraphs:string[];imageId:string;caption:string}[];summary:string;tags:string[]};
+export type Article = {title:string;description:string;intro:string;sections:{heading:string;paragraphs:string[];imageId:string;caption:string}[];summary:string;tags:string[];foodEditorial?:'visit-guide-v1'};
 export type ImageAsset = {id:string;title:string;tags:string[];prompt:string;ratio:string;url:string;data?:string};
 export type Post = {id:number;owner:string;theme:string;title:string;description:string;content:string;status:string;created:string;updated:string;published:string|null;review:string|null;version:number};
 export type Review = {score:number;findings:{severity:'high'|'medium'|'low';section:number;message:string;suggestion:string}[];revised:Article;visualChecked:boolean};

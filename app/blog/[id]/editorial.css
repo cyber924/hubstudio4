@@ -87,3 +87,6 @@
   .article-shell--premium .article-header h1{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;font-size:24pt}
   .article-shell--premium .article-cover img{max-height:130mm}
 }
+
+/* Food guide notice: new AI-generated visit guides are not presented as first-hand visits. */
+.food-editorial-note{display:flex;flex-direction:column;gap:4px;border:1px solid #dbe7f2;border-left:3px solid #3579bc;background:#f6f9fc;border-radius:0 10px 10px 0;padding:12px 15px;margin:0 0 20px;font-size:12px;line-height:1.6;color:#60758a}.food-editorial-note strong{font-size:13px;color:#315a80;font-weight:700}
