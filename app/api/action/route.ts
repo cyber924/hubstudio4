@@ -6,7 +6,7 @@ export const maxDuration=300;
 import {validateImageSelection,fallbackImageSelection} from '@/lib/image-selection';
 import {catalog,imageById} from '@/lib/hub';
 import {ai,articleFormat,validateArticle} from '@/lib/ai';
-import {articleLengthGuide,foodTopicGuidance,foodImageGuidance,FOOD_EDITORIAL_VERSION} from '@/lib/food-editorial';
+import {articleLengthGuide,foodTopicGuidance,foodImageGuidance,foodImageContract,FOOD_EDITORIAL_VERSION} from '@/lib/food-editorial';
 import {THEMES,themeName,type Article,type ImageAsset,type Review} from '@/lib/types';
 
 export async function POST(req:Request){
@@ -49,8 +49,14 @@ export async function POST(req:Request){
   }
   const assets=(await Promise.all(ids.map(imageById))).filter((x):x is ImageAsset=>!!x);if(assets.length!==count)throw new Error('선택한 이미지 중 공개 상태가 변경되거나 사용할 수 없는 이미지가 있습니다.');
   const editorial=articleLengthGuide(post.theme,count);
-  const result=await ai('한국어 전문 웹진 글을 작성. 주제:'+post.title+'\n테마:'+themeName(post.theme)+'\n문체:'+String(body.tone||'친근한 정보형')+'\n추가 요청:'+String(body.directions||'').slice(0,600)+'\n이미지:'+JSON.stringify(assets.map(({data,url,...x})=>x))+'\n각 이미지에 한 섹션을 배정하고 총 '+count+'개 섹션, 섹션마다 '+editorial.paragraphs+'. 사진에 실제 보이는 내용에 맞춰 글을 구성. 이미지와 관계없는 장소명·가격·운영시간·통계·최신사실·직접 체험을 지어내지 않는다. 사실 확인이 필요한 내용은 독자가 확인할 방법을 설명한다. 외부 출처 URL을 만들지 않는다. 제목 45자 이내, description 80~140자, 전체 '+editorial.length+'. Markdown·HTML을 넣지 말고 순수 텍스트.'+editorial.guidance+' 정확한 JSON:'+articleFormat,key,assets);
-  const article=validateArticle(result,assets,count);if(post.theme==='food')article.foodEditorial=FOOD_EDITORIAL_VERSION;const patch={title:article.title,description:article.description,content:JSON.stringify(article),version:1};if(publishAt){await saveScheduledDraft(post,patch,publishAt,true,body.daily===true?String(body.dailyDate||''):'');}else if(body.saveDraft===true){await updatePost(post,{...patch,status:'draft',published:null,updated:new Date().toISOString()});}else{await updatePost(post,{...patch,status:'published',published:new Date().toISOString(),updated:new Date().toISOString()});}workingPost=null;return Response.json({id,title:article.title,scheduledAt:publishAt,draft:body.saveDraft===true&&!publishAt});
+  const generationPrompt='한국어 전문 웹진 글을 작성. 주제:'+post.title+'\n테마:'+themeName(post.theme)+'\n문체:'+String(body.tone||'친근한 정보형')+'\n추가 요청:'+String(body.directions||'').slice(0,600)+'\n이미지:'+JSON.stringify(assets.map(({data,url,...x})=>x))+'\n각 이미지에 한 섹션을 배정하고 총 '+count+'개 섹션, 섹션마다 '+editorial.paragraphs+'. 사진에 실제 보이는 내용에 맞춰 글을 구성. 이미지와 관계없는 장소명·가격·운영시간·통계·최신사실·직접 체험을 지어내지 않는다. 사실 확인이 필요한 내용은 독자가 확인할 방법을 설명한다. 외부 출처 URL을 만들지 않는다. 제목 45자 이내, description 80~140자, 전체 '+editorial.length+'. Markdown·HTML을 넣지 말고 순수 텍스트.'+editorial.guidance+foodImageContract(post.theme,assets.map(a=>a.id))+' 정확한 JSON:'+articleFormat;
+  const result=await ai(generationPrompt,key,assets);
+  let article:Article;try{article=validateArticle(result,assets,count);}catch(e){
+   if(post.theme!=='food'||Date.now()-Date.parse(now)>150000)throw e;
+   // A single bounded retry for malformed food editorial output only.
+   const repaired=await ai(generationPrompt+'\n앞선 응답은 필수 출력 형식 검증에 실패했다. 이번에는 필수 필드, 정확한 섹션 수와 각 이미지 ID를 검사한 뒤 완성된 JSON만 반환한다.',key,assets);
+   article=validateArticle(repaired,assets,count);
+  }if(post.theme==='food')article.foodEditorial=FOOD_EDITORIAL_VERSION;const patch={title:article.title,description:article.description,content:JSON.stringify(article),version:1};if(publishAt){await saveScheduledDraft(post,patch,publishAt,true,body.daily===true?String(body.dailyDate||''):'');}else if(body.saveDraft===true){await updatePost(post,{...patch,status:'draft',published:null,updated:new Date().toISOString()});}else{await updatePost(post,{...patch,status:'published',published:new Date().toISOString(),updated:new Date().toISOString()});}workingPost=null;return Response.json({id,title:article.title,scheduledAt:publishAt,draft:body.saveDraft===true&&!publishAt});
  }
  if(action==='review'){
   if(!['published','draft'].includes(post.status))throw new Error('완성된 글만 검수할 수 있습니다.');
