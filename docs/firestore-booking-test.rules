@@ -1,0 +1,24 @@
+// Add this isolated match INSIDE the existing /databases/{database}/documents only
+// after the owner approves and audits overlapping wildcard rules.
+// Replace TEST_BOOKING_UID with the dedicated Firebase Auth UID for this one test collection.
+// Never replace existing project rules or enable public restaurant reservations.
+match /hub4RestaurantBookingTests/{id} {
+  function testActor() {
+    return request.auth != null && request.auth.uid == 'TEST_BOOKING_UID';
+  }
+  function validTest(d) {
+    return d.keys().hasOnly(['id','ownerId','restaurantId','postId','date','time','name','guests','source','status','createdAt'])
+      && d.keys().hasAll(['id','ownerId','restaurantId','postId','date','time','name','guests','source','status','createdAt'])
+      && d.id == id && id.matches('^[0-9a-f-]{36}$') && d.ownerId == request.auth.uid
+      && d.restaurantId == 'jeju-suksungdo-aewol' && d.postId == 63
+      && d.source == 'milochief_sandbox' && d.status == 'test_received'
+      && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+      && d.time is string && d.time.matches('^[0-9]{2}:[0-9]{2}$')
+      && d.name is string && d.name.size() >= 2 && d.name.size() <= 40
+      && d.guests is int && d.guests >= 1 && d.guests <= 20
+      && d.createdAt is string && d.createdAt.size() <= 40;
+  }
+  allow create: if testActor() && validTest(request.resource.data);
+  allow get: if testActor() && resource.data.ownerId == request.auth.uid;
+  allow list, update, delete: if false;
+}

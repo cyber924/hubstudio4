@@ -1,0 +1,11 @@
+'use client';
+import {useState} from 'react';
+const kstToday=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+export function RestaurantBookingTest({restaurantId,postId,onClose}:{restaurantId:string,postId:number,onClose:()=>void}){
+ const [date,setDate]=useState(kstToday),[time,setTime]=useState('18:00'),[guests,setGuests]=useState(2),[name,setName]=useState(''),[busy,setBusy]=useState(false),[receipt,setReceipt]=useState(''),[error,setError]=useState('');
+ async function submit(e:React.FormEvent){e.preventDefault();if(busy||receipt)return;setBusy(true);setError('');
+  try{const r=await fetch('/api/restaurant-booking-test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({restaurantId,postId,date,time,guests,name})});const d=await r.json();if(!r.ok||!d.ok||d.status!=='test_received'||!d.dbVerified||!d.id)throw Error(d.error||'DB 저장 결과 확인 실패');setReceipt(d.id);}
+  catch(e){setError(e instanceof Error?e.message:'테스트 접수 실패');}finally{setBusy(false);}
+ }
+ return <div className="rc-form" data-booking-test="true"><div className="rc-form-head"><div><h4>숙성도 애월점 예약 테스트</h4><p>관리자 검증 전용 · 실제 식당으로 전송되지 않습니다.</p></div><button type="button" className="rc-close" aria-label="예약 신청 닫기" onClick={onClose}>×</button></div>{receipt?<div className="rc-success" role="status"><strong>✓ 테스트 예약 DB 저장 완료</strong><p>접수 번호: <span data-test-receipt>{receipt}</span></p><p>{date} {time} · {name} · {guests}명</p><p>실제 예약 확정이 아닙니다.</p></div>:<form onSubmit={submit}><div className="rc-fields"><label>방문 날짜<input aria-label="방문 날짜" type="date" min={kstToday()} value={date} onChange={e=>setDate(e.target.value)} required/></label><label>방문 시간<input aria-label="방문 시간" type="time" value={time} onChange={e=>setTime(e.target.value)} required/></label><label>인원<select aria-label="인원" value={guests} onChange={e=>setGuests(Number(e.target.value))}>{Array.from({length:20},(_,i)=><option key={i+1} value={i+1}>{i+1}명</option>)}</select></label><label>예약자 이름<input aria-label="예약자 이름" maxLength={40} value={name} onChange={e=>setName(e.target.value)} required/></label></div>{error&&<p className="rc-error" role="alert">{error}</p>}<button type="submit" className="rc-primary" disabled={busy}>{busy?'테스트 접수 중…':'테스트 예약 접수'}</button></form>}</div>;
+}
