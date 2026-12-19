@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build --webpack",
+    "build": "node scripts/gemini-connection-check.mjs && next build --webpack",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "import:posts": "node --env-file=.env.local scripts/import-posts.mjs"
