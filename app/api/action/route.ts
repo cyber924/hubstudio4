@@ -13,7 +13,7 @@ export async function POST(req:Request){
  if(!sameOrigin(req))return Response.json({error:'허용되지 않은 요청입니다.'},{status:403});
  const user=await getUser();if(!user)return Response.json({error:'제작과 관리는 로그인이 필요합니다.'},{status:401});
  let body:Record<string,unknown>;try{body=await req.json();}catch{return Response.json({error:'요청 형식 오류'},{status:400});}
- const action=String(body.action||'');const key=typeof body.key==='string'?body.key:undefined;const now=new Date().toISOString();let workingPost:Awaited<ReturnType<typeof getPost>>=null;
+ const action=String(body.action||'');const key=typeof body.key==='string'?body.key:undefined;const now=new Date().toISOString();const freeDaily=body.daily===true&&user.email.toLowerCase()==='cyber924@naver.com';let workingPost:Awaited<ReturnType<typeof getPost>>=null;
  try{
  if(action==='importLegacy')return Response.json(await importLegacyPosts(user.userId));
  if(action==='topics'){
@@ -43,18 +43,18 @@ export async function POST(req:Request){
    // A user's explicit choice takes precedence over AI selection.
    ids=validateImageSelection(body.imageIds,images,count);
   }else{
-   const select=await ai('주제에 가장 가까운 이미지 '+count+'개를 다음 전체 이미지허브 자산 중 선택. 중복 없이 실제 ID를 정확히 사용. 제목과 완전히 동일한 사진이 없어도 주제를 표현할 수 있는 이미지로 구성하고, 사진에 없는 구체적인 장소나 제품을 추측하지 않는다. 제목:'+post.title+'\n'+JSON.stringify(images.map(({data,url,...x})=>x))+foodImageGuidance(post.theme)+'\nJSON {"imageIds":["id"]}',key);
+   const select=await ai('주제에 가장 가까운 이미지 '+count+'개를 다음 전체 이미지허브 자산 중 선택. 중복 없이 실제 ID를 정확히 사용. 제목과 완전히 동일한 사진이 없어도 주제를 표현할 수 있는 이미지로 구성하고, 사진에 없는 구체적인 장소나 제품을 추측하지 않는다. 제목:'+post.title+'\n'+JSON.stringify(images.map(({data,url,...x})=>x))+foodImageGuidance(post.theme)+'\nJSON {"imageIds":["id"]}',key,[],freeDaily);
    if(select.error)throw new Error(String(select.error)+' 이미지허브에서 직접 선택한 뒤 다시 생성해 주세요.');
    ids=fallbackImageSelection(select.imageIds,images,count,post.title);
   }
   const assets=(await Promise.all(ids.map(imageById))).filter((x):x is ImageAsset=>!!x);if(assets.length!==count)throw new Error('선택한 이미지 중 공개 상태가 변경되거나 사용할 수 없는 이미지가 있습니다.');
   const editorial=articleLengthGuide(post.theme,count);
   const generationPrompt='한국어 전문 웹진 글을 작성. 주제:'+post.title+'\n테마:'+themeName(post.theme)+'\n문체:'+String(body.tone||'친근한 정보형')+'\n추가 요청:'+String(body.directions||'').slice(0,600)+'\n이미지:'+JSON.stringify(assets.map(({data,url,...x})=>x))+'\n각 이미지에 한 섹션을 배정하고 총 '+count+'개 섹션, 섹션마다 '+editorial.paragraphs+(post.theme==='food'?'. 식당 추천은 지역·메뉴·방문 조건을 종합해 판단하고 이미지에 종속시키지 않는다. 사진 설명은 실제 사진과 일치하게 작성하되 특정 추천 업소의 사진이라고 단정하지 않는다. 확인되지 않은 사실은 확인 필요로 명시한다. 직접 체험과 출처 URL을 지어내지 않는다.':'. 사진에 실제 보이는 내용에 맞춰 글을 구성. 이미지와 관계없는 장소명·가격·운영시간·통계·최신사실·직접 체험을 지어내지 않는다. 사실 확인이 필요한 내용은 독자가 확인할 방법을 설명한다. 외부 출처 URL을 만들지 않는다.')+' 제목 45자 이내, description 80~140자, 전체 '+editorial.length+'. Markdown·HTML을 넣지 말고 순수 텍스트.'+editorial.guidance+foodImageContract(post.theme,assets.map(a=>a.id))+' 정확한 JSON:'+articleFormat;
-  const result=await ai(generationPrompt,key,assets);
+  const result=await ai(generationPrompt,key,assets,freeDaily);
   let article:Article;try{article=validateArticle(result,assets,count);}catch(e){
    if(post.theme!=='food'||Date.now()-Date.parse(now)>150000)throw e;
    // A single bounded retry for malformed food editorial output only.
-   const repaired=await ai(generationPrompt+'\n앞선 응답은 필수 출력 형식 검증에 실패했다. 이번에는 필수 필드, 정확한 섹션 수와 각 이미지 ID를 검사한 뒤 완성된 JSON만 반환한다.',key,assets);
+   const repaired=await ai(generationPrompt+'\n앞선 응답은 필수 출력 형식 검증에 실패했다. 이번에는 필수 필드, 정확한 섹션 수와 각 이미지 ID를 검사한 뒤 완성된 JSON만 반환한다.',key,assets,freeDaily);
    article=validateArticle(repaired,assets,count);
   }if(post.theme==='food')article.foodEditorial=FOOD_EDITORIAL_VERSION;const patch={title:article.title,description:article.description,content:JSON.stringify(article),version:1};if(publishAt){await saveScheduledDraft(post,patch,publishAt,true,body.daily===true?String(body.dailyDate||''):'');}else if(body.saveDraft===true){await updatePost(post,{...patch,status:'draft',published:null,updated:new Date().toISOString()});}else{await updatePost(post,{...patch,status:'published',published:new Date().toISOString(),updated:new Date().toISOString()});}workingPost=null;return Response.json({id,title:article.title,scheduledAt:publishAt,draft:body.saveDraft===true&&!publishAt});
  }
@@ -81,4 +81,5 @@ export async function POST(req:Request){
  return Response.json({error:'지원하지 않는 작업입니다.'},{status:400});
  }catch(e){if(workingPost)await updatePost(workingPost,{status:'failed',updated:new Date().toISOString()}).catch(()=>{});console.error('Hub Studio action failed',action,(e as Error).message);return Response.json({error:(e as Error).message||'처리에 실패했습니다.'},{status:action==='generate'||action==='review'||action==='topics'?502:400});}
 }
+
 

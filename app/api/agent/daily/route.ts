@@ -1,6 +1,7 @@
 import { getUser } from '@/lib/auth';
 import { sameOrigin } from '@/lib/request';
 import { dailyStatus, setDailyEnabled, claimDailyWork, reserveDailyPost, finishDailyWork, getPost, updatePost } from '@/lib/store';
+import {geminiStatus} from '@/lib/gemini-routing';
 import { POST as performAction } from '@/app/api/action/route';
 
 export const runtime = 'nodejs';
@@ -10,7 +11,7 @@ const reply = (data: unknown, status=200) => Response.json(data, {status, header
 export async function GET() {
   const user = await getUser();
   if(!user) return reply({error:'로그인이 필요합니다.'},401);
-  try { return reply(await dailyStatus(user.userId)); }
+  try { return reply({...await dailyStatus(user.userId),...geminiStatus()}); }
   catch(error) { return reply({error:(error as Error).message || '매일 발행 상태를 확인하지 못했습니다.'},503); }
 }
 export async function POST(req:Request) {
@@ -62,3 +63,4 @@ export async function POST(req:Request) {
     return reply({error:message},503);
   }
 }
+

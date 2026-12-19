@@ -26,7 +26,7 @@ export function MiloAgent({ configured }: { configured: boolean }) {
   const [page, setPage] = useState(1);
   const [refreshing, setRefreshing] = useState(false);
   const [updatedAt, setUpdatedAt] = useState('');
-  const [daily, setDaily] = useState<{enabled:boolean;completed:number;failed:number;lastError?:string} | null>(null);
+  const [daily, setDaily] = useState<{enabled:boolean;completed:number;failed:number;lastError?:string;freeConfigured?:boolean;paidConfigured?:boolean} | null>(null);
   const [dailyBusy, setDailyBusy] = useState(false);
   const [error, setError] = useState('');
   const [now, setNow] = useState('');
@@ -151,7 +151,7 @@ export function MiloAgent({ configured }: { configured: boolean }) {
       <div className="milo-panel-head"><div><span className="eyebrow">YOUR BLOG PARTNER</span><h2>마일로 에이전트</h2><p>만들고 싶은 이야기와 할 일을 편하게 말씀해 주세요.</p></div><span className="milo-live">● 준비됨</span></div>
       <div className="milo-messages" aria-live="polite">{messages.map((m,i)=><div key={i} className={'milo-message '+m.role}><span>{m.role==='assistant'?'✦ 마일로':'나'}</span><p>{m.text}</p></div>)}{busy&&<div className="milo-message assistant"><span>✦ 마일로</span><p>{busy}…</p></div>}</div>
       <div className="milo-daily">
-        <div><strong>✦ 마일로 에이전트 매일 발행</strong><p>매일 오전 8시 · 여행 · 맛집 · 생활정보 각 1개</p><small>작성자 로그인 접속 시 당일 발행과 다음 날 글 준비가 진행됩니다. 끄면 자동 발행이 보류됩니다.</small>{daily?.enabled && <p>오늘·내일 준비 {daily.completed}/6개{daily.failed ? ` · 확인 필요 ${daily.failed}개` : ''}</p>}{daily?.lastError && <small className="milo-daily-error">{daily.lastError}</small>}</div>
+        <div><strong>✦ 마일로 에이전트 매일 발행</strong><p>매일 오전 8시 · 여행 · 맛집 · 생활정보 각 1개</p><small>작성자 로그인 접속 시 당일 발행과 다음 날 글 준비가 진행됩니다. 끄면 자동 발행이 보류됩니다.</small><p>Gemini 무료 {daily?.freeConfigured?'연결 설정됨':'미등록'} · 유료 {daily?.paidConfigured?'연결 설정됨':'미등록'} · 공개 자동 원고 무료 우선, 한도 초과 시 유료 전환</p><small>비공개 글·채팅과 기존 제목 확인은 유료 경로 유지. 연결 표시는 키 등록 여부이며 실제 호출 성공을 뜻하지 않습니다.</small>{daily?.enabled && <p>오늘·내일 준비 {daily.completed}/6개{daily.failed ? ` · 확인 필요 ${daily.failed}개` : ''}</p>}{daily?.lastError && <small className="milo-daily-error">{daily.lastError}</small>}</div>
         <div><button type="button" className="button blue small" disabled={dailyBusy || !daily} onClick={()=>changeDaily(!daily?.enabled)}>{dailyBusy?'처리 중…':daily?.enabled?'매일 발행 끄기':'매일 발행 시작'}</button>{!!daily?.enabled && !!daily.failed && <button type="button" className="button outline small" disabled={dailyBusy} onClick={()=>changeDaily(true)}>실패 항목 다시 시도</button>}</div>
       </div>
       <div className="milo-examples"><button type="button" disabled={!!busy} onClick={()=>sendMessage('허브클라우드에서 어떤 일을 할 수 있어?')}>서비스 소개</button><button type="button" disabled={!!busy} onClick={()=>sendMessage('내 콘텐츠 현황을 알려줘')}>내 글 현황</button><button type="button" disabled={!!busy} onClick={()=>setInput('내일 오전 8시에 발행할 블로그를 만들어줘. 주제: ')}>예약 글 만들기</button></div>
@@ -177,3 +177,4 @@ export function MiloAgent({ configured }: { configured: boolean }) {
     </section>
   </div>;
 }
+
