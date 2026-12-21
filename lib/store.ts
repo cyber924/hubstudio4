@@ -1,4 +1,5 @@
 import 'server-only';
+import {cache} from 'react';
 import {getUser} from './auth';
 import {CONTENT_API,FIREBASE_WEB_API_KEY} from './config';
 import type {Post,Article} from './types';
@@ -29,7 +30,7 @@ async function indexedPosts(owner?:string,metadata=false):Promise<Stored[]>{
  const token=owner?(await identity(owner)).token:undefined;const output:Stored[]=[];let last:number|undefined;
  for(let page=0;page<50;page++){
   const filter={fieldFilter:{field:{fieldPath:owner?'owner':'status'},op:'EQUAL',value:{stringValue:owner||'published'}}};
-  const rows=await call(':runQuery',token,{structuredQuery:{from:[{collectionId:collection}],...(metadata?{select:{fields:[{fieldPath:'id'},{fieldPath:'updated'}]}}:{}),where:filter,orderBy:[{field:{fieldPath:'id'},direction:'DESCENDING'}],limit:200,...(last!==undefined?{startAt:{values:[{integerValue:String(last)}],before:false}}:{})}}) as {document?:Doc}[];
+  const rows=await call(':runQuery',token,{structuredQuery:{from:[{collectionId:collection}],...(metadata?{select:{fields:[{fieldPath:'id'},{fieldPath:'updated'},{fieldPath:'theme'}]}}:{}),where:filter,orderBy:[{field:{fieldPath:'id'},direction:'DESCENDING'}],limit:200,...(last!==undefined?{startAt:{values:[{integerValue:String(last)}],before:false}}:{})}}) as {document?:Doc}[];
   const docs=rows.filter(x=>x.document).map(x=>x.document!);for(const d of docs)output.push({...decode(d),review:null,updateTime:d.updateTime} as Stored);
   if(docs.length<200)return output;last=output[output.length-1].id;
  }throw new Error('조회 범위를 초과했습니다. 저장소 페이지 설정을 확인해 주세요.');
@@ -38,7 +39,7 @@ async function indexedPosts(owner?:string,metadata=false):Promise<Stored[]>{
 async function unindexedPosts(owner?:string,metadata=false):Promise<Stored[]>{
  const token=owner?(await identity(owner)).token:undefined;const output:Stored[]=[];let last:string|undefined;
  for(let page=0;page<50;page++){
-  const rows=await call(':runQuery',token,{structuredQuery:{from:[{collectionId:collection}],...(metadata?{select:{fields:[{fieldPath:'id'},{fieldPath:'updated'}]}}:{}),where:{fieldFilter:{field:{fieldPath:owner?'owner':'status'},op:'EQUAL',value:{stringValue:owner||'published'}}},limit:200,...(last?{startAt:{values:[{referenceValue:last}],before:false}}:{})}}) as {document?:Doc}[];
+  const rows=await call(':runQuery',token,{structuredQuery:{from:[{collectionId:collection}],...(metadata?{select:{fields:[{fieldPath:'id'},{fieldPath:'updated'},{fieldPath:'theme'}]}}:{}),where:{fieldFilter:{field:{fieldPath:owner?'owner':'status'},op:'EQUAL',value:{stringValue:owner||'published'}}},limit:200,...(last?{startAt:{values:[{referenceValue:last}],before:false}}:{})}}) as {document?:Doc}[];
   const docs=rows.filter(x=>x.document).map(x=>x.document!);for(const d of docs)output.push({...decode(d),review:null,updateTime:d.updateTime} as Stored);
   if(docs.length<200)return output.sort((a,b)=>b.id-a.id);last=docs[docs.length-1].name;
  }throw new Error('조회 범위를 초과했습니다. 저장소 페이지 설정을 확인해 주세요.');
@@ -62,11 +63,30 @@ export async function listPosts(options:{owner?:string;theme?:string;q?:string;p
  let posts=(await queryPosts(options.owner)).filter(p=>p.status!=='deleted' && !(p.status==='reserved'&&p.version===0&&p.title==='마일로 매일 발행 설정'));if(options.theme)posts=posts.filter(p=>p.theme===options.theme);if(options.q){const q=options.q.toLocaleLowerCase();posts=posts.filter(p=>(p.title+' '+p.description).toLocaleLowerCase().includes(q));}
  return {posts:posts.slice((page-1)*12,page*12),total:posts.length,page};
 }
+// Request-scoped memoization avoids duplicate metadata and body reads without
+// caching personalized pages or retaining unpublished posts across requests.
+export const getPublicListing=cache(async(theme:string,q:string,page:number)=>listPosts({theme:theme||undefined,q:q||undefined,page}));
+const getPublicPost=cache(async(id:number):Promise<Stored|null>=>{
+ const status={fieldFilter:{field:{fieldPath:'status'},op:'EQUAL',value:{stringValue:'published'}}};
+ const query=(fieldPath:string,value:Record<string,string>,orderBy?:{field:{fieldPath:string};direction:string}[])=>call(':runQuery',undefined,{structuredQuery:{from:[{collectionId:collection}],where:{compositeFilter:{op:'AND',filters:[status,{fieldFilter:{field:{fieldPath},op:'EQUAL',value}}]}},...(orderBy?{orderBy}:{}),limit:1}}) as Promise<{document?:Doc}[]>;
+ let rows:{document?:Doc}[];
+ try{rows=await query('id',{integerValue:String(id)},[{field:{fieldPath:'id'},direction:'DESCENDING'}]);}
+ catch(error){if(!(error instanceof DBError&&error.missingIndex))throw error;rows=await query('__name__',{referenceValue:root+'/'+collection+'/'+id});}
+ const d=rows.find(x=>x.document?.name===root+'/'+collection+'/'+id)?.document;
+ if(!d)return null;
+ const p={...decode(d),review:null,updateTime:d.updateTime} as Stored;
+ return p.status==='published'&&p.id===id?p:null;
+});
 export async function getPost(id:number,owner?:string):Promise<Stored|null>{
- if(!Number.isSafeInteger(id)||id<1)return null;const token=owner?(await identity(owner)).token:undefined;let d:Doc|null;
- try{d=await doc(collection+'/'+id,token);}catch(e){if(!owner&&e instanceof DBError&&e.status===403)return null;throw e;}if(!d)return null;
- const p={...decode(d),review:null,updateTime:d.updateTime} as Stored;if(owner?(p.owner!==owner||p.status==='deleted'):p.status!=='published')return null;
- if(owner){const review=await doc(collection+'/'+id+'/private/review',token);p.review=review?String(decode(review).content):null;}return p;
+ if(!Number.isSafeInteger(id)||id<1)return null;
+ // The public query returns an empty successful result for drafts or missing IDs.
+ // Permission or storage failures propagate; do not misreport them as missing.
+ if(!owner)return getPublicPost(id);
+ const token=(await identity(owner)).token,d=await doc(collection+'/'+id,token);
+ if(!d)return null;
+ const p={...decode(d),review:null,updateTime:d.updateTime} as Stored;if(p.owner!==owner||p.status==='deleted')return null;
+ const review=await doc(collection+'/'+id+'/private/review',token);p.review=review?String(decode(review).content):null;
+ return p;
 }
 export async function previousTitles(theme:string,owner:string){const all=[...await queryPosts(),...await queryPosts(owner)];return Array.from(new Map(all.filter(p=>p.theme===theme&&p.status!=='deleted').map(p=>[p.id,p])).values()).sort((a,b)=>b.id-a.id).slice(0,100).map(p=>({title:p.title}));}
 export async function reservePost(owner:string,theme:string,title:string){
