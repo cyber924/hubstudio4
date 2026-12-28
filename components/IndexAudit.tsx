@@ -3,12 +3,12 @@ import {useCallback,useRef,useState} from 'react';
 
 export type AuditResult={url:string;checkedAt:string;http:number|null;redirected:boolean;noindex:boolean|null;canonical:string|null;sitemap:boolean|null;error?:string};
 const noindex=(value:string)=>/(?:^|[\s,:])(?:noindex|none)(?:$|[\s,])/i.test(value);
-export function useIndexAudit(){
+export function useIndexAudit(publicOrigin:string){
  const [results,setResults]=useState<Record<string,AuditResult>>({});
  const [progress,setProgress]=useState('');
  const active=useRef(false);
  const run=useCallback(async(path:string):Promise<AuditResult>=>{
-  const url=new URL(path,location.origin).href;
+  const url=new URL(path,publicOrigin).href;
   let result:AuditResult={url,checkedAt:new Date().toISOString(),http:null,redirected:false,noindex:null,canonical:null,sitemap:null};
   try{
    const [article,map]=await Promise.allSettled([
@@ -34,7 +34,7 @@ export function useIndexAudit(){
    }
   }catch{result.error='페이지 또는 사이트맵을 확인하지 못했습니다.';}
   setResults(prev=>({...prev,[path]:result}));return result;
- },[]);
+ },[publicOrigin]);
  const runMany=useCallback(async(paths:string[])=>{
   if(active.current)return;active.current=true;
   try{for(let i=0;i<paths.length;i++){setProgress((i+1)+' / '+paths.length+' 점검 중');await run(paths[i]);}}
