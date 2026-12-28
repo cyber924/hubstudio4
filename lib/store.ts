@@ -30,7 +30,7 @@ async function indexedPosts(owner?:string,metadata=false):Promise<Stored[]>{
  const token=owner?(await identity(owner)).token:undefined;const output:Stored[]=[];let last:number|undefined;
  for(let page=0;page<50;page++){
   const filter={fieldFilter:{field:{fieldPath:owner?'owner':'status'},op:'EQUAL',value:{stringValue:owner||'published'}}};
-  const rows=await call(':runQuery',token,{structuredQuery:{from:[{collectionId:collection}],...(metadata?{select:{fields:[{fieldPath:'id'},{fieldPath:'updated'},{fieldPath:'theme'}]}}:{}),where:filter,orderBy:[{field:{fieldPath:'id'},direction:'DESCENDING'}],limit:200,...(last!==undefined?{startAt:{values:[{integerValue:String(last)}],before:false}}:{})}}) as {document?:Doc}[];
+  const rows=await call(':runQuery',token,{structuredQuery:{from:[{collectionId:collection}],...(metadata?{select:{fields:[{fieldPath:'id'},{fieldPath:'updated'},{fieldPath:'theme'},{fieldPath:'title'},{fieldPath:'published'}]}}:{}),where:filter,orderBy:[{field:{fieldPath:'id'},direction:'DESCENDING'}],limit:200,...(last!==undefined?{startAt:{values:[{integerValue:String(last)}],before:false}}:{})}}) as {document?:Doc}[];
   const docs=rows.filter(x=>x.document).map(x=>x.document!);for(const d of docs)output.push({...decode(d),review:null,updateTime:d.updateTime} as Stored);
   if(docs.length<200)return output;last=output[output.length-1].id;
  }throw new Error('조회 범위를 초과했습니다. 저장소 페이지 설정을 확인해 주세요.');
@@ -39,7 +39,7 @@ async function indexedPosts(owner?:string,metadata=false):Promise<Stored[]>{
 async function unindexedPosts(owner?:string,metadata=false):Promise<Stored[]>{
  const token=owner?(await identity(owner)).token:undefined;const output:Stored[]=[];let last:string|undefined;
  for(let page=0;page<50;page++){
-  const rows=await call(':runQuery',token,{structuredQuery:{from:[{collectionId:collection}],...(metadata?{select:{fields:[{fieldPath:'id'},{fieldPath:'updated'},{fieldPath:'theme'}]}}:{}),where:{fieldFilter:{field:{fieldPath:owner?'owner':'status'},op:'EQUAL',value:{stringValue:owner||'published'}}},limit:200,...(last?{startAt:{values:[{referenceValue:last}],before:false}}:{})}}) as {document?:Doc}[];
+  const rows=await call(':runQuery',token,{structuredQuery:{from:[{collectionId:collection}],...(metadata?{select:{fields:[{fieldPath:'id'},{fieldPath:'updated'},{fieldPath:'theme'},{fieldPath:'title'},{fieldPath:'published'}]}}:{}),where:{fieldFilter:{field:{fieldPath:owner?'owner':'status'},op:'EQUAL',value:{stringValue:owner||'published'}}},limit:200,...(last?{startAt:{values:[{referenceValue:last}],before:false}}:{})}}) as {document?:Doc}[];
   const docs=rows.filter(x=>x.document).map(x=>x.document!);for(const d of docs)output.push({...decode(d),review:null,updateTime:d.updateTime} as Stored);
   if(docs.length<200)return output.sort((a,b)=>b.id-a.id);last=docs[docs.length-1].name;
  }throw new Error('조회 범위를 초과했습니다. 저장소 페이지 설정을 확인해 주세요.');
