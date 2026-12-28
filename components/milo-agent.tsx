@@ -20,7 +20,7 @@ async function api(url: string, body?: Record<string, unknown>) {
 export function MiloAgent({ configured }: { configured: boolean }) {
   const [messages, setMessages] = useState<Message[]>([{ role:'assistant', text:'안녕하세요. 블로그 제작과 콘텐츠 관리를 돕는 마일로입니다. 만들고 싶은 글이나 예약할 시간을 말씀해 주세요.' }]);
   const [input, setInput] = useState('');
-  const audit=useIndexAudit();
+  const audit=useIndexAudit('https://hubcloud.co.kr');
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState('');
   const [posts, setPosts] = useState<AgentPost[]>([]);
