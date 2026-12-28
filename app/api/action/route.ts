@@ -6,6 +6,7 @@ export const maxDuration=300;
 import {validateImageSelection,fallbackImageSelection} from '@/lib/image-selection';
 import {catalog,imageById} from '@/lib/hub';
 import {ai,articleFormat,validateArticle} from '@/lib/ai';
+import {reviewGeneratedTitle} from '@/lib/title-audit';
 import {articleLengthGuide,foodTopicGuidance,foodImageGuidance,foodImageContract,FOOD_EDITORIAL_VERSION} from '@/lib/food-editorial';
 import {THEMES,themeName,type Article,type ImageAsset,type Review} from '@/lib/types';
 
@@ -56,7 +57,7 @@ export async function POST(req:Request){
    // A single bounded retry for malformed food editorial output only.
    const repaired=await ai(generationPrompt+'\n앞선 응답은 필수 출력 형식 검증에 실패했다. 이번에는 필수 필드, 정확한 섹션 수와 각 이미지 ID를 검사한 뒤 완성된 JSON만 반환한다.',key,assets,freeDaily);
    article=validateArticle(repaired,assets,count);
-  }if(post.theme==='food')article.foodEditorial=FOOD_EDITORIAL_VERSION;const patch={title:article.title,description:article.description,content:JSON.stringify(article),version:1};if(publishAt){await saveScheduledDraft(post,patch,publishAt,true,body.daily===true?String(body.dailyDate||''):'');}else if(body.saveDraft===true){await updatePost(post,{...patch,status:'draft',published:null,updated:new Date().toISOString()});}else{await updatePost(post,{...patch,status:'published',published:new Date().toISOString(),updated:new Date().toISOString()});}workingPost=null;return Response.json({id,title:article.title,scheduledAt:publishAt,draft:body.saveDraft===true&&!publishAt});
+  }if(body.daily===true){const improved=await reviewGeneratedTitle(article,key,freeDaily);if(improved)article={...article,title:improved};}if(post.theme==='food')article.foodEditorial=FOOD_EDITORIAL_VERSION;const patch={title:article.title,description:article.description,content:JSON.stringify(article),version:1};if(publishAt){await saveScheduledDraft(post,patch,publishAt,true,body.daily===true?String(body.dailyDate||''):'');}else if(body.saveDraft===true){await updatePost(post,{...patch,status:'draft',published:null,updated:new Date().toISOString()});}else{await updatePost(post,{...patch,status:'published',published:new Date().toISOString(),updated:new Date().toISOString()});}workingPost=null;return Response.json({id,title:article.title,scheduledAt:publishAt,draft:body.saveDraft===true&&!publishAt});
  }
  if(action==='review'){
   if(!['published','draft'].includes(post.status))throw new Error('완성된 글만 검수할 수 있습니다.');
