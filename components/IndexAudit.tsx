@@ -28,8 +28,7 @@ export function useIndexAudit(publicOrigin:string){
     const xml=new DOMParser().parseFromString(await map.value.text(),'application/xml');
     if(!xml.querySelector('parsererror')){
      const locs=Array.from(xml.getElementsByTagNameNS('*','loc')).map(n=>n.textContent?.trim()||'');
-     const compare=result.canonical?new URL(result.canonical,url).href:url;
-     result.sitemap=locs.includes(compare);
+     result.sitemap=locs.includes(url);
     }
    }
   }catch{result.error='페이지 또는 사이트맵을 확인하지 못했습니다.';}
