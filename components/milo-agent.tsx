@@ -1,6 +1,6 @@
 "use client";
 import VoiceCommand from '../components/VoiceCommand';
-import {useIndexAudit,AuditResultView} from './IndexAudit';
+import {useIndexAudit,AuditResultView,AuditBadge,AuditOverview} from './IndexAudit';
 import { useCallback, useEffect, useState } from 'react';
 import type { Post } from '@/lib/types';
 import { THEMES, themeName } from '@/lib/types';
@@ -17,7 +17,7 @@ async function api(url: string, body?: Record<string, unknown>) {
   return data;
 }
 
-export function MiloAgent({ configured }: { configured: boolean }) {
+export function MiloAgent({ configured, isAdmin }: { configured: boolean; isAdmin:boolean }) {
   const [messages, setMessages] = useState<Message[]>([{ role:'assistant', text:'안녕하세요. 블로그 제작과 콘텐츠 관리를 돕는 마일로입니다. 만들고 싶은 글이나 예약할 시간을 말씀해 주세요.' }]);
   const [input, setInput] = useState('');
   const audit=useIndexAudit('https://hubcloud.co.kr');
@@ -123,6 +123,16 @@ export function MiloAgent({ configured }: { configured: boolean }) {
     } catch (e) { say((e as Error).message); await refresh(); }
     finally { setBusy(''); }
   }
+  async function reportAudit(text:string) {
+    if(busy || !isAdmin) return;
+    setMessages(prev=>[...prev,{role:'user',text}]);
+    setBusy('마일로가 확인 결과를 정리하고 있습니다');
+    try {
+      const result=await api('/api/agent',{action:'chat',message:text,key}) as Plan;
+      say(result.intent==='answer' ? (result.reply || '보고 내용을 받지 못했습니다.') : '운영 작업으로 인식되어 실행하지 않았습니다. 표시된 점검 수치를 확인해 주세요.');
+    } catch(error) { say('마일로 보고 실패: '+(error as Error).message); }
+    finally { setBusy(''); }
+  }
   async function manage(action: string, id: number) {
     if (busy) return;
     if (action === 'delete' && !window.confirm('이 글을 삭제하시겠습니까?')) return;
@@ -141,6 +151,7 @@ export function MiloAgent({ configured }: { configured: boolean }) {
     finally { setBusy(''); }
   }
 
+  const auditItems=posts.filter(p=>p.status==='published').map(p=>({path:'/blog/'+p.id,title:p.title}));
   const visible = posts.filter(post => filter === 'all' || filter === 'scheduled' && post.status === 'draft' && !!post.scheduledAt || filter === 'draft' && post.status === 'draft' && !post.scheduledAt || filter === 'published' && post.status === 'published');
   const pageSize = 8;
   const totalPages = Math.max(1, Math.ceil(visible.length / pageSize));
@@ -167,10 +178,10 @@ export function MiloAgent({ configured }: { configured: boolean }) {
       <div className="milo-tabs">{([['all','전체'],['published','발행'],['draft','미발행'],['scheduled','예약']] as const).map(([id,label])=><button key={id} className={filter===id?'active':''} onClick={()=>{setFilter(id);setPage(1);}}>{label}</button>)}</div>
       {error&&<div className="alert error" role="alert">{error}</div>}
       <div className="milo-updated" role="status">{refreshing ? "콘텐츠를 새로 확인하고 있습니다…" : updatedAt ? `최근 확인 · ${updatedAt}` : "콘텐츠를 불러오고 있습니다."}</div>
-      <div><button type="button" disabled={!!audit.progress || !visible.some(p=>p.status==='published')} onClick={()=>void audit.runMany(visible.filter(p=>p.status==='published').map(p=>'/blog/'+p.id))}>공개 기사 일괄 점검</button> <span role="status">{audit.progress}</span></div>
+      {isAdmin&&<div><button type="button" disabled={!!audit.progress || !!busy || !auditItems.length} onClick={()=>void audit.runMany(auditItems.map(item=>item.path))}>내 공개 기사 전체 일괄 점검</button> <span role="status">{audit.progress}</span><AuditOverview items={auditItems} results={audit.results} busy={!!audit.progress||!!busy} onReport={text=>void reportAudit(text)}/></div>}
       <div className="milo-posts">{visible.length ? pagePosts.map(post=><article className="milo-post" key={post.id}>
         <div className="milo-post-meta"><span>NO. {post.id} · {themeName(post.theme)}</span><span className={'milo-status '+(post.status==='published'?'published':'')}>{post.scheduledAt?'예약 대기':post.status==='published'?'발행 완료':post.status==='draft'?'미발행':post.status==='failed'?'생성 실패':post.status==='generating'?'생성 중':'생성 대기'}</span></div>
-        <h3>{post.title}</h3>{post.status==='published'&&<><button type="button" disabled={!!audit.progress} onClick={()=>void audit.run('/blog/'+post.id)}>AI 점검</button>{audit.results['/blog/'+post.id]&&<AuditResultView result={audit.results['/blog/'+post.id]} onExplain={setInput}/>}</>}{post.scheduledAt&&<p>발행 예정 · {koreanTime(post.scheduledAt)}</p>}
+        <h3>{post.title}</h3>{isAdmin&&post.status==='published'&&<><AuditBadge result={audit.results['/blog/'+post.id]}/><button type="button" disabled={!!audit.progress||!!busy} onClick={()=>void audit.run('/blog/'+post.id)}>AI 점검</button>{audit.results['/blog/'+post.id]&&<AuditResultView result={audit.results['/blog/'+post.id]} onExplain={text=>void reportAudit(text)}/>}</>}{post.scheduledAt&&<p>발행 예정 · {koreanTime(post.scheduledAt)}</p>}
         <div className="milo-post-actions"><a href={'/my?post='+post.id}>상세 관리</a>{post.status==='published'&&<><a href={'/blog/'+post.id}>공개 글</a><button disabled={!!busy} onClick={()=>manage('unpublish',post.id)}>발행 취소</button></>}
           {post.status==='draft'&&<><button disabled={!!busy} onClick={()=>manage('publish',post.id)}>지금 발행</button><button disabled={!!busy} onClick={()=>{setScheduleId(post.id);setScheduleValue('');}}>예약 {post.scheduledAt?'변경':'발행'}</button>{post.scheduledAt&&<button disabled={!!busy} onClick={()=>manage('cancelSchedule',post.id)}>예약 취소</button>}</>}
           <button className="danger" disabled={!!busy} onClick={()=>manage('delete',post.id)}>삭제</button></div>
