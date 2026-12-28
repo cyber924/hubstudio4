@@ -129,6 +129,17 @@ export async function importLegacyPosts(owner:string){
  return {imported,skipped,total:backup.length};
 }
 export async function updatePost(post:Stored,patch:Partial<Post>){const user=await identity(post.owner);const next={...post,...patch};const {updateTime,...p}=next;const result=await call(':commit',user.token,{writes:[write(collection+'/'+post.id,values(p),{updateTime:post.updateTime})]}) as {writeResults:{updateTime:string}[]};return {...next,updateTime:result.writeResults[0].updateTime};}
+// Preserve the public address, publication state and private review while keeping a revision.
+export async function retitlePost(post:Stored,title:string){
+ if(post.status!=='published')throw new Error('공개 글만 제목을 수정할 수 있습니다.');
+ const user=await identity(post.owner);const article=JSON.parse(post.content) as Article;
+ if(!title.trim()||title.length>60)throw new Error('제목이 올바르지 않습니다.');
+ const now=new Date().toISOString();
+ await call(':commit',user.token,{writes:[
+  write(collection+'/'+post.id+'/revisions/'+post.version,{id:post.version,version:post.version,owner:post.owner,content:post.content,title:post.title,description:post.description,created:now},{exists:false}),
+  write(collection+'/'+post.id,values({...post,title,content:JSON.stringify({...article,title}),updated:now,version:post.version+1}),{updateTime:post.updateTime})
+ ]});
+}
 export async function saveReview(post:Stored,review:unknown){const user=await identity(post.owner);await call(':commit',user.token,{writes:[write(collection+'/'+post.id,values(post),{updateTime:post.updateTime}),write(collection+'/'+post.id+'/private/review',{content:JSON.stringify(review)})]});}
 export async function listRevisions(id:number,owner:string){const user=await identity(owner);const rows=await call('/'+collection+'/'+id+':runQuery',user.token,{structuredQuery:{from:[{collectionId:'revisions'}],orderBy:[{field:{fieldPath:'version'},direction:'DESCENDING'}]}}) as {document?:Doc}[];return rows.filter(x=>x.document).map(x=>decode(x.document!)) as {id:number;created:string;version:number;content:string}[];}
 export async function getRevision(id:number,revision:number,owner:string){if(!Number.isSafeInteger(revision)||revision<1)return null;const user=await identity(owner);const d=await doc(collection+'/'+id+'/revisions/'+revision,user.token);return d?decode(d) as {content:string}:null;}

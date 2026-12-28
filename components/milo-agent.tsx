@@ -6,6 +6,7 @@ import type { Post } from '@/lib/types';
 import { THEMES, themeName } from '@/lib/types';
 
 type AgentPost = Post & { scheduledAt: string | null };
+type TitleAuditResult = {id:number;status:string;before?:string;after?:string;reason?:string};
 type Message = { role: 'user' | 'assistant'; text: string };
 type Plan = { reply: string; intent: string; id?: number; title?: string; theme?: string; publishAt?: string; saveDraft?: boolean };
 const koreanTime = (date: string | Date) => new Intl.DateTimeFormat('ko-KR', { timeZone:'Asia/Seoul', dateStyle:'medium', timeStyle:'short' }).format(new Date(date));
@@ -23,6 +24,8 @@ export function MiloAgent({ configured, isAdmin }: { configured: boolean; isAdmi
   const audit=useIndexAudit('https://hubcloud.co.kr');
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState('');
+  const [titleResults,setTitleResults]=useState<TitleAuditResult[]>([]);
+  const [titleProgress,setTitleProgress]=useState('');
   const [posts, setPosts] = useState<AgentPost[]>([]);
   const [filter, setFilter] = useState<'all'|'published'|'draft'|'scheduled'>('all');
   const [page, setPage] = useState(1);
@@ -133,6 +136,25 @@ export function MiloAgent({ configured, isAdmin }: { configured: boolean; isAdmi
     } catch(error) { say('마일로 보고 실패: '+(error as Error).message); }
     finally { setBusy(''); }
   }
+  async function optimizeTitles(ids:number[]) {
+    if(!isAdmin||busy||!ids.length)return;
+    setBusy('공개 기사 제목을 본문과 대조하고 있습니다');setError('');
+    const collected:TitleAuditResult[]=[];
+    try{
+      for(let offset=0;offset<ids.length;offset+=3){
+        setTitleProgress(`제목 점검 ${offset}/${ids.length}`);
+        const data=await api('/api/agent/titles',{ids:ids.slice(offset,offset+3),key});
+        if(!Array.isArray(data.results))throw new Error('제목 점검 결과를 확인하지 못했습니다.');
+        collected.push(...data.results);
+        setTitleResults(previous=>[...previous.filter(p=>!data.results.some((r:TitleAuditResult)=>r.id===p.id)),...data.results]);
+        setTitleProgress(`제목 점검 ${Math.min(offset+3,ids.length)}/${ids.length}`);
+      }
+      const changes=collected.filter(r=>r.status==='변경').length;
+      say(`제목 점검 완료: ${collected.length}건 중 ${changes}건을 변경했습니다. 확인이 필요한 기사는 결과에서 살펴봐 주세요.`);
+    }catch(e){setError(`제목 점검이 중단됐습니다. 완료 ${collected.length}/${ids.length}건. ${(e as Error).message}`);}
+    finally{setBusy('');await refresh();}
+  }
+
   async function manage(action: string, id: number) {
     if (busy) return;
     if (action === 'delete' && !window.confirm('이 글을 삭제하시겠습니까?')) return;
@@ -179,9 +201,10 @@ export function MiloAgent({ configured, isAdmin }: { configured: boolean; isAdmi
       {error&&<div className="alert error" role="alert">{error}</div>}
       <div className="milo-updated" role="status">{refreshing ? "콘텐츠를 새로 확인하고 있습니다…" : updatedAt ? `최근 확인 · ${updatedAt}` : "콘텐츠를 불러오고 있습니다."}</div>
       {isAdmin&&<div><button type="button" disabled={!!audit.progress || !!busy || !auditItems.length} onClick={()=>void audit.runMany(auditItems.map(item=>item.path))}>내 공개 기사 전체 일괄 점검</button> <span role="status">{audit.progress}</span><AuditOverview items={auditItems} results={audit.results} busy={!!audit.progress||!!busy} onReport={text=>void reportAudit(text)}/></div>}
+      {isAdmin&&<div className="milo-title-review"><button type="button" className="button outline small" disabled={!!busy||!auditItems.length} onClick={()=>{const seen=new Set(titleResults.map(r=>r.id));void optimizeTitles(posts.filter(p=>p.status==='published'&&!seen.has(p.id)).map(p=>p.id));}}>공개 기사 제목 일괄 최적화</button><span role="status"> {titleProgress}</span>{!!titleResults.length&&<details><summary>제목 점검 결과 {titleResults.length}건 · 변경 {titleResults.filter(r=>r.status==='변경').length}건</summary>{titleResults.map(r=><p key={r.id}>#{r.id} · {r.status}{r.after?' · '+r.before+' → '+r.after:''}{r.reason?' · '+r.reason:''}</p>)}</details>}</div>}
       <div className="milo-posts">{visible.length ? pagePosts.map(post=><article className="milo-post" key={post.id}>
         <div className="milo-post-meta"><span>NO. {post.id} · {themeName(post.theme)}</span><span className={'milo-status '+(post.status==='published'?'published':'')}>{post.scheduledAt?'예약 대기':post.status==='published'?'발행 완료':post.status==='draft'?'미발행':post.status==='failed'?'생성 실패':post.status==='generating'?'생성 중':'생성 대기'}</span></div>
-        <h3>{post.title}</h3>{isAdmin&&post.status==='published'&&<><AuditBadge result={audit.results['/blog/'+post.id]}/><button type="button" disabled={!!audit.progress||!!busy} onClick={()=>void audit.run('/blog/'+post.id)}>AI 점검</button>{audit.results['/blog/'+post.id]&&<AuditResultView result={audit.results['/blog/'+post.id]} onExplain={text=>void reportAudit(text)}/>}</>}{post.scheduledAt&&<p>발행 예정 · {koreanTime(post.scheduledAt)}</p>}
+        <h3>{post.title}</h3>{isAdmin&&post.status==='published'&&<><button type="button" className="button outline small" disabled={!!busy} onClick={()=>void optimizeTitles([post.id])}>제목 최적화</button><AuditBadge result={audit.results['/blog/'+post.id]}/><button type="button" disabled={!!audit.progress||!!busy} onClick={()=>void audit.run('/blog/'+post.id)}>AI 점검</button>{audit.results['/blog/'+post.id]&&<AuditResultView result={audit.results['/blog/'+post.id]} onExplain={text=>void reportAudit(text)}/>}</>}{post.scheduledAt&&<p>발행 예정 · {koreanTime(post.scheduledAt)}</p>}
         <div className="milo-post-actions"><a href={'/my?post='+post.id}>상세 관리</a>{post.status==='published'&&<><a href={'/blog/'+post.id}>공개 글</a><button disabled={!!busy} onClick={()=>manage('unpublish',post.id)}>발행 취소</button></>}
           {post.status==='draft'&&<><button disabled={!!busy} onClick={()=>manage('publish',post.id)}>지금 발행</button><button disabled={!!busy} onClick={()=>{setScheduleId(post.id);setScheduleValue('');}}>예약 {post.scheduledAt?'변경':'발행'}</button>{post.scheduledAt&&<button disabled={!!busy} onClick={()=>manage('cancelSchedule',post.id)}>예약 취소</button>}</>}
           <button className="danger" disabled={!!busy} onClick={()=>manage('delete',post.id)}>삭제</button></div>
