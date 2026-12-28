@@ -24,7 +24,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ko">
-      <body><Header/>{children}<footer className="footer"><a className="wordmark" href="/">HUB <b>CLOUD</b></a><span>좋은 이미지에서 시작하는, 더 좋은 이야기.</span><small>© {new Date().getFullYear()} Hub Cloud</small></footer><FloatingMilo/><MiloSmartTagScript src="/milo-smart-tags.js?v=1" strategy="afterInteractive" /></body>
+      <body><Header/>{children}<footer className="footer"><a className="wordmark" href="/">HUB <b>CLOUD</b></a><span>좋은 이미지에서 시작하는, 더 좋은 이야기.</span><a href="/about">서비스 소개</a><small>© {new Date().getFullYear()} Hub Cloud</small></footer><FloatingMilo/><MiloSmartTagScript src="/milo-smart-tags.js?v=1" strategy="afterInteractive" /></body>
     </html>
   );
 }
