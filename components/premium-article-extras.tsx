@@ -1,3 +1,4 @@
+import './premium-article-extras.css';
 import type {Article} from '@/lib/types';
 import {groundedSmartTags,tagLink} from '@/lib/premium-editorial';
 import {restaurantSearchForSection,restaurantMapSearchUrl} from '@/lib/restaurant-smart-links';
