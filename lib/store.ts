@@ -3,6 +3,7 @@ import {cache} from 'react';
 import {getUser} from './auth';
 import {CONTENT_API,FIREBASE_WEB_API_KEY} from './config';
 import type {Post,Article} from './types';
+import {dailyThemes,excludedDailySlot} from './daily-editorial';
 import legacyPosts from '@/migration/public-posts.json';
 
 export function hasLegacyPosts(owner:string){return legacyPosts.length>0&&legacyPosts.every(p=>p.owner===owner);}
@@ -198,8 +199,14 @@ export async function publishDuePosts(owner:string){
  for(let i=0;i<posts.length;i+=12){
   const group=await Promise.all(posts.slice(i,i+12).map(async post=>({post,schedule:await scheduleDoc(post.id,user.token)})));
   for(const {post,schedule} of group){
-   if(!schedule||Date.parse(schedule.publishAt)>Date.now())continue;
+   if(!schedule)continue;
    try{
+    if(excludedDailySlot(schedule.dailyDate,post.theme)){
+     // Cancel only the obsolete automatic schedule; never delete the article or a manual reservation.
+     await call(':commit',user.token,{writes:[{delete:root+'/'+collection+'/'+post.id+'/private/schedule',currentDocument:{updateTime:schedule.updateTime}}]});
+     continue;
+    }
+    if(Date.parse(schedule.publishAt)>Date.now())continue;
     const now=new Date().toISOString();
     if(schedule.dailyDate){
      if(dailyEnabled===undefined){
@@ -239,7 +246,7 @@ export async function dailyStatus(owner:string){
  const config=await dailyDoc(anchor,'milo_daily_config',user.token);
  const enabled=!config||decode(config).enabled!=='false';
  const today=kstDay();const tomorrow=nextDay(today);
- const docs=await Promise.all([today,tomorrow].flatMap(day=>['travel','food','life'].map(theme=>dailyDoc(anchor,'milo_daily_'+day+'_'+theme,user.token))));
+ const docs=await Promise.all([today,tomorrow].flatMap(day=>dailyThemes(day).map(theme=>dailyDoc(anchor,'milo_daily_'+day+'_'+theme,user.token))));
  const values=docs.map(d=>d?decode(d):null);
  return {enabled,completed:values.filter(x=>x?.status==='done').length,failed:values.filter(x=>x?.status==='failed').length,lastError:String(values.find(x=>x?.status==='failed')?.error||''),today,tomorrow};
 }
@@ -250,7 +257,7 @@ export async function setDailyEnabled(owner:string,enabled:boolean){
  await call(':commit',user.token,{writes:[write(path,{enabled:enabled?'true':'false',updated:new Date().toISOString()})]});
  if(enabled){
   const today=kstDay();
-  for(const day of [today,nextDay(today)])for(const theme of ['travel','food','life']){
+  for(const day of [today,nextDay(today)])for(const theme of dailyThemes(day)){
    const jobPath=collection+'/'+anchor+'/private/milo_daily_'+day+'_'+theme;
    const entry=await doc(jobPath,user.token);
    if(entry&&decode(entry).status==='failed'){
@@ -266,7 +273,7 @@ export async function claimDailyWork(owner:string):Promise<DailyClaim|null>{
  const user=await identity(owner);const anchor=await dailyAnchor(owner,true);if(!anchor)return null;
  const config=await dailyDoc(anchor,'milo_daily_config',user.token);if(config&&decode(config).enabled==='false')return null;
  const today=kstDay();const tomorrow=nextDay(today);
- for(const day of [today,tomorrow])for(const theme of ['travel','food','life']){
+ for(const day of [today,tomorrow])for(const theme of dailyThemes(day)){
   const name='milo_daily_'+day+'_'+theme;const path=collection+'/'+anchor+'/private/'+name;
   const d=await dailyDoc(anchor,name,user.token);const prev=d?decode(d):{};const now=Date.now();
   if(prev.status==='done')continue;

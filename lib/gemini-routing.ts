@@ -11,6 +11,11 @@ export function isQuotaError(error: unknown) {
   const e=error as {status?:unknown;code?:unknown;statusCode?:unknown;cause?:{status?:unknown;code?:unknown};response?:{status?:unknown};message?:unknown};
   return [e?.status,e?.code,e?.statusCode,e?.cause?.status,e?.cause?.code,e?.response?.status].some(x=>x===429||x==='429'||x==='RESOURCE_EXHAUSTED') || /RESOURCE_EXHAUSTED|quota exceeded|rate limit exceeded/i.test(typeof e?.message==='string'?e.message:'');
 }
+// Only the automatic free-first workflow can fail over on temporary availability errors.
+export function isFreeUnavailable(error:unknown){
+ const e=error as {status?:unknown;statusCode?:unknown;code?:unknown;name?:unknown;cause?:{code?:unknown};response?:{status?:unknown}};
+ return isQuotaError(error)||[e?.status,e?.statusCode,e?.response?.status].some(x=>[408,500,502,503,504].includes(Number(x)))||e?.name==='TimeoutError'||e?.name==='AbortError'||['ECONNRESET','ETIMEDOUT','EAI_AGAIN','ENOTFOUND','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET'].includes(String(e?.cause?.code||e?.code||''));
+}
 let freeCooldownUntil=0;
 function logUsage(site:string,tier:Tier,ok:boolean,fallback:boolean,result?:unknown) {
  const u=(result as {usageMetadata?:{promptTokenCount?:number;candidatesTokenCount?:number;totalTokenCount?:number}}|undefined)?.usageMetadata;
@@ -21,7 +26,7 @@ export async function routeGemini<T>(site:string,freeFirst:boolean,invoke:(key:s
  const {paid,free}=geminiKeys(fallbackKey);
  const attempt=async(tier:Tier,key:string,fallback=false)=>{try{const result=await invoke(key);logUsage(site,tier,true,fallback,result);return result;}catch(e){logUsage(site,tier,false,fallback);throw e;}};
  if(freeFirst&&free&&Date.now()>=freeCooldownUntil){
-  try{return await attempt('free',free);}catch(e){if(!isQuotaError(e)||!paid)throw e;freeCooldownUntil=Date.now()+60000;return attempt('paid',paid,true);}
+  try{return await attempt('free',free);}catch(e){if(!isFreeUnavailable(e)||!paid)throw e;freeCooldownUntil=Date.now()+60000;return attempt('paid',paid,true);}
  }
  if(paid)return attempt('paid',paid,!!(freeFirst&&free&&Date.now()<freeCooldownUntil));
  if(freeFirst&&free)return attempt('free',free);

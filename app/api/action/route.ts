@@ -7,6 +7,8 @@ import {validateImageSelection,fallbackImageSelection} from '@/lib/image-selecti
 import {catalog,imageById} from '@/lib/hub';
 import {ai,articleFormat,validateArticle} from '@/lib/ai';
 import {reviewGeneratedTitle} from '@/lib/title-audit';
+import {distinctDailyTitle} from '@/lib/daily-editorial';
+import {premiumGuidance,premiumFormat,validatePremiumArticle} from '@/lib/premium-editorial';
 import {articleLengthGuide,foodTopicGuidance,foodImageGuidance,foodImageContract,FOOD_EDITORIAL_VERSION} from '@/lib/food-editorial';
 import {THEMES,themeName,type Article,type ImageAsset,type Review} from '@/lib/types';
 
@@ -21,8 +23,8 @@ export async function POST(req:Request){
   const theme=String(body.theme);if(!THEMES.some(t=>t.id===theme))throw new Error('테마를 선택해 주세요.');
   const images=await catalog();if(images.length<2)throw new Error('공개 이미지가 2개 이상 필요합니다. 이미지허브에서 공개 설정을 확인해 주세요.');
   const prev=await previousTitles(theme,user.userId);
-  const result=await ai('한국어 전문 블로그 편집자. 테마 '+themeName(theme)+'. 다음 공개 이미지 자산으로 구성 가능한 서로 다른 주제 5개를 추천. 이미지에 없는 특정 장소나 제품은 추측하지 않는다. 기존 글과 중복을 피한다. 확인되지 않은 가격·운영시간·순위·최신 소식은 만들지 않는다. 사용자 관심: '+String(body.interest||'').slice(0,300)+'\n기존 제목:'+JSON.stringify(prev)+'\n전체 이미지 메타데이터:'+JSON.stringify(images.map(({data,url,...x})=>x))+foodTopicGuidance(theme)+'\nJSON 형식 {"topics":[{"title":"제목","description":"추천 이유","keywords":["검색어"]}]}',key);
-  const topics=result.topics as {title:string;description:string;keywords:string[]}[];if(!Array.isArray(topics)||topics.length!==5||!topics.every(t=>typeof t.title==='string'&&typeof t.description==='string'&&Array.isArray(t.keywords)))throw new Error('주제 추천 결과 형식이 올바르지 않습니다.');return Response.json({topics});
+  const result=await ai('한국어 전문 블로그 편집자. 테마 '+themeName(theme)+'. 다음 공개 이미지 자산으로 구성 가능한 서로 다른 주제 5개를 추천. 이미지에 없는 특정 장소나 제품은 추측하지 않는다. 기존 글과 중복을 피한다. 확인되지 않은 가격·운영시간·순위·최신 소식은 만들지 않는다. 사용자 관심: '+String(body.interest||'').slice(0,300)+'\n기존 제목:'+JSON.stringify(prev)+'\n전체 이미지 메타데이터:'+JSON.stringify(images.map(({data,url,...x})=>x))+foodTopicGuidance(theme)+'\nJSON 형식 {"topics":[{"title":"제목","description":"추천 이유","keywords":["검색어"]}]}',key,[],freeDaily);
+  const topics=result.topics as {title:string;description:string;keywords:string[]}[];if(!Array.isArray(topics)||topics.length!==5||!topics.every(t=>typeof t.title==='string'&&typeof t.description==='string'&&Array.isArray(t.keywords)))throw new Error('주제 추천 결과 형식이 올바르지 않습니다.');return Response.json({topics:body.daily===true?topics.filter(t=>distinctDailyTitle(t.title,prev.map(p=>p.title))):topics});
  }
  if(action==='reserve'){
   const theme=String(body.theme);if(!THEMES.some(t=>t.id===theme))throw new Error('테마를 선택해 주세요.');
@@ -50,13 +52,15 @@ export async function POST(req:Request){
   }
   const assets=(await Promise.all(ids.map(imageById))).filter((x):x is ImageAsset=>!!x);if(assets.length!==count)throw new Error('선택한 이미지 중 공개 상태가 변경되거나 사용할 수 없는 이미지가 있습니다.');
   const editorial=articleLengthGuide(post.theme,count);
-  const generationPrompt='한국어 전문 웹진 글을 작성. 주제:'+post.title+'\n테마:'+themeName(post.theme)+'\n문체:'+String(body.tone||'친근한 정보형')+'\n추가 요청:'+String(body.directions||'').slice(0,600)+'\n이미지:'+JSON.stringify(assets.map(({data,url,...x})=>x))+'\n각 이미지에 한 섹션을 배정하고 총 '+count+'개 섹션, 섹션마다 '+editorial.paragraphs+(post.theme==='food'?'. 식당 추천은 지역·메뉴·방문 조건을 종합해 판단하고 이미지에 종속시키지 않는다. 사진 설명은 실제 사진과 일치하게 작성하되 특정 추천 업소의 사진이라고 단정하지 않는다. 확인되지 않은 사실은 확인 필요로 명시한다. 직접 체험과 출처 URL을 지어내지 않는다.':'. 사진에 실제 보이는 내용에 맞춰 글을 구성. 이미지와 관계없는 장소명·가격·운영시간·통계·최신사실·직접 체험을 지어내지 않는다. 사실 확인이 필요한 내용은 독자가 확인할 방법을 설명한다. 외부 출처 URL을 만들지 않는다.')+' 제목 45자 이내, description 80~140자, 전체 '+editorial.length+'. Markdown·HTML을 넣지 말고 순수 텍스트.'+editorial.guidance+foodImageContract(post.theme,assets.map(a=>a.id))+' 정확한 JSON:'+articleFormat;
+  const premium=body.daily===true;
+  const generationPrompt='한국어 전문 웹진 글을 작성. 주제:'+post.title+'\n테마:'+themeName(post.theme)+'\n문체:'+String(body.tone||'친근한 정보형')+'\n추가 요청:'+String(body.directions||'').slice(0,600)+'\n이미지:'+JSON.stringify(assets.map(({data,url,...x})=>x))+'\n각 이미지에 한 섹션을 배정하고 총 '+count+'개 섹션, 섹션마다 '+editorial.paragraphs+(post.theme==='food'?'. 식당 추천은 지역·메뉴·방문 조건을 종합해 판단하고 이미지에 종속시키지 않는다. 사진 설명은 실제 사진과 일치하게 작성하되 특정 추천 업소의 사진이라고 단정하지 않는다. 확인되지 않은 사실은 확인 필요로 명시한다. 직접 체험과 출처 URL을 지어내지 않는다.':'. 사진에 실제 보이는 내용에 맞춰 글을 구성. 이미지와 관계없는 장소명·가격·운영시간·통계·최신사실·직접 체험을 지어내지 않는다. 사실 확인이 필요한 내용은 독자가 확인할 방법을 설명한다. 외부 출처 URL을 만들지 않는다.')+' 제목 45자 이내, description 80~140자, 전체 '+(premium?'2000~3000자(비교표·FAQ·체크리스트 포함)':editorial.length)+'. Markdown·HTML을 넣지 말고 순수 텍스트.'+editorial.guidance+foodImageContract(post.theme,assets.map(a=>a.id))+(premium?premiumGuidance:'')+' 정확한 JSON:'+(premium?articleFormat.slice(0,-1)+premiumFormat+'}':articleFormat);
+  const check=(result:unknown)=>{const article=validateArticle(result,assets,count);return premium?validatePremiumArticle(article):article;};
   const result=await ai(generationPrompt,key,assets,freeDaily);
-  let article:Article;try{article=validateArticle(result,assets,count);}catch(e){
-   if(post.theme!=='food'||Date.now()-Date.parse(now)>150000)throw e;
-   // A single bounded retry for malformed food editorial output only.
+  let article:Article;try{article=check(result);}catch(e){
+   if((!premium&&post.theme!=='food')||Date.now()-Date.parse(now)>(premium?90000:150000))throw e;
+   // A single bounded retry for malformed premium or food editorial output.
    const repaired=await ai(generationPrompt+'\n앞선 응답은 필수 출력 형식 검증에 실패했다. 이번에는 필수 필드, 정확한 섹션 수와 각 이미지 ID를 검사한 뒤 완성된 JSON만 반환한다.',key,assets,freeDaily);
-   article=validateArticle(repaired,assets,count);
+   article=check(repaired);
   }if(body.daily===true){const improved=await reviewGeneratedTitle(article,key,freeDaily);if(improved)article={...article,title:improved};}if(post.theme==='food')article.foodEditorial=FOOD_EDITORIAL_VERSION;const patch={title:article.title,description:article.description,content:JSON.stringify(article),version:1};if(publishAt){await saveScheduledDraft(post,patch,publishAt,true,body.daily===true?String(body.dailyDate||''):'');}else if(body.saveDraft===true){await updatePost(post,{...patch,status:'draft',published:null,updated:new Date().toISOString()});}else{await updatePost(post,{...patch,status:'published',published:new Date().toISOString(),updated:new Date().toISOString()});}workingPost=null;return Response.json({id,title:article.title,scheduledAt:publishAt,draft:body.saveDraft===true&&!publishAt});
  }
  if(action==='review'){

@@ -18,7 +18,7 @@ export function AgentScheduleCheck({ enabled }: { enabled: boolean }) {
           const data = await res.json();
           if (active && data.published > 0) router.refresh();
         }
-        for (let i = 0; active && i < 6; i++) {
+        for (let i = 0; active && i < 4; i++) {
           const tick = await fetch('/api/agent/daily', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'tick'}), cache:'no-store' });
           if (!tick.ok) { window.dispatchEvent(new Event('milo-daily-updated')); break; }
           const result = await tick.json();

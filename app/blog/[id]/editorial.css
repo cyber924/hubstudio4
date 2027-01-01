@@ -90,3 +90,20 @@
 
 /* Food guide notice: new AI-generated visit guides are not presented as first-hand visits. */
 .food-editorial-note{display:flex;flex-direction:column;gap:4px;border:1px solid #dbe7f2;border-left:3px solid #3579bc;background:#f6f9fc;border-radius:0 10px 10px 0;padding:12px 15px;margin:0 0 20px;font-size:12px;line-height:1.6;color:#60758a}.food-editorial-note strong{font-size:13px;color:#315a80;font-weight:700}
+
+.article-smart-panel,.premium-editorial-extras>section{margin:1.5rem 0;padding:1.15rem;border:1px solid #dbe4ed;background:#fff;border-radius:14px;min-width:0}
+.article-smart-panel h2,.premium-editorial-extras h2{font-size:1.1rem;line-height:1.4;margin:0 0 .9rem;color:#172b4d;font-weight:750}
+.article-smart-list{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.article-smart-panel small{display:block;font-size:.76rem;color:#64748b;margin-top:.7rem}
+.premium-table-scroll{overflow-x:auto;max-width:100%}
+.premium-table-scroll table{width:100%;min-width:340px;border-collapse:collapse;text-align:left;font-size:.85rem;line-height:1.65}
+.premium-table-scroll th,.premium-table-scroll td{padding:.7rem;border:1px solid #dbe4ed;vertical-align:top;overflow-wrap:anywhere}
+.premium-table-scroll th{background:#edf4fb;color:#203a5d}
+.premium-table-scroll tbody tr:nth-child(even){background:#f8fafc}
+.premium-checklist{list-style:none;margin:0;padding:0}
+.premium-checklist li{padding:.45rem 0 .45rem 1.6rem;position:relative;line-height:1.7}
+.premium-checklist li::before{content:'✓';position:absolute;left:0;color:#2563eb;font-weight:700}
+.premium-editorial-extras details{border-top:1px solid #dbe4ed;padding:.7rem 0}
+.premium-editorial-extras summary{cursor:pointer;font-weight:650;line-height:1.6}
+.premium-editorial-extras details p{margin:.5rem 0 0;font-size:.9rem;line-height:1.7}
+@media(max-width:480px){.article-smart-panel,.premium-editorial-extras>section{padding:.85rem}.premium-table-scroll th,.premium-table-scroll td{padding:.5rem}}

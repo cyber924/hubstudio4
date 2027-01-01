@@ -25,7 +25,7 @@ export async function POST(req:Request) {
     catch(error){return reply({error:(error as Error).message||'설정을 저장하지 못했습니다.'},503);}
   }
   if(body.action!=='tick')return reply({error:'지원하지 않는 요청입니다.'},400);
-  if(!process.env.GEMINI_API_KEY)return reply({error:'매일 발행에는 서버의 Gemini 연결이 필요합니다.'},503);
+  if(!geminiStatus().freeConfigured&&!geminiStatus().paidConfigured)return reply({error:'매일 발행에는 서버의 Gemini 연결이 필요합니다.'},503);
   let job:Awaited<ReturnType<typeof claimDailyWork>>=null;
   try {
     job=await claimDailyWork(user.userId);
@@ -38,7 +38,7 @@ export async function POST(req:Request) {
       return data;
     };
     if(!job.postId){
-      const topics=await invoke({action:'topics',theme:job.theme,interest:'기존 글과 겹치지 않는 새로운 주제'});
+      const topics=await invoke({action:'topics',theme:job.theme,interest:'최근 글과 겹치지 않는 새로운 주제. 독자가 실제로 해결할 구체적인 질문과 다양한 지역·상황을 선정',daily:true});
       const first=topics.topics?.find((t:{title?:string})=>typeof t.title==='string'&&t.title.trim());
       if(!first)throw new Error('새 주제를 추천받지 못했습니다.');
       await reserveDailyPost(user.userId,job,String(first.title).slice(0,180));
@@ -54,7 +54,7 @@ export async function POST(req:Request) {
       await updatePost(existing,{status:'failed',updated:new Date().toISOString()});
     }
     const publishAt=job.day+'T08:00:00+09:00';
-    await invoke({action:'generate',id:job.postId,count:3,tone:'친근한 정보형',directions:'기존 글과 중복되지 않는 실용적인 정보',publishAt,daily:true,dailyDate:job.day});
+    await invoke({action:'generate',id:job.postId,count:3,tone:'친근한 정보형',directions:'독자에게 실제 도움이 되는 구체적인 정보, 비교 기준, 방문 또는 이용 전 확인 사항, 검색 의도에 맞는 제목. 기존 글과 중복되지 않게 작성',publishAt,daily:true,dailyDate:job.day});
     await finishDailyWork(user.userId,job,true);
     return reply({worked:true,id:job.postId});
   } catch(error) {
